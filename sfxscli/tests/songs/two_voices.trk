@@ -1,0 +1,18 @@
+# a tune with a lead, a bass and a hat
+title: Two voices
+rate: 8000
+tempo: 120
+inst lead: square vol=80 env=2,40,60,60
+inst bass: triangle vol=90 env=0,100,70,80
+inst hat: noise vol=50 env=0,40,0,10
+pattern A:
+  c4 lead | c2 bass | -
+  -       | -       | c4 hat
+  e4 lead | -       | c4 hat
+  off     | off     | -
+pattern B:
+  g4 lead v60 | g2 bass | c4 hat
+  -           | -       | -
+  c#5 lead    | -       | -
+  off         | off     | off
+order: A B A

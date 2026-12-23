@@ -1,0 +1,23 @@
+// the client side of tests/trk_test.py: hash FILE prints "ok HASH SAMPLES ROWS CHANNELS DONE" for a song (the whole song and 4000 samples of silence after it), or "error TEXT"; milli NAME prints Trk::note_milli(NAME)
+#import <stdlib>
+#import "trk"
+i16 out[300000];
+String read_file(String path) {
+    String src = "";
+    i64 fd = Sys::open_read(path.c());
+    char buf[8192];
+    i64 got = Sys::read(fd, @buf, 8192);
+    while got > 0 { for i in 0..got { src.push(buf[i]); } got = Sys::read(fd, @buf, 8192); }
+    Sys::close(fd);
+    return src;
+}
+fnv main() {
+    String[] a = Env::args();
+    if a[1] == "milli" { jout << Trk::note_milli(a[2]) << "\n"; return; }
+    String e = Trk::load(read_file(a[2]));
+    if e.len > 0 { jout << "error " << e << "\n"; return; }
+    i64 n = Player::row_start(Trk::rows()) + 4000;
+    if n > 300000 { jout << "error too long for this test\n"; return; }
+    Player::render((i16^)@out, n);
+    jout << "ok " << Sfx::hash((i16^)@out, n) << " " << n << " " << Trk::rows() << " " << Trk::channels() << " " << Player::done() << "\n";
+}

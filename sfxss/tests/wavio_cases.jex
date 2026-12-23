@@ -1,0 +1,25 @@
+// the client side of tests/wavio_test.py. write OUT RATE N: writes a 440 Hz-like pattern (a square of 1000 Hz at 8000 Hz) as a WAV file; read IN: prints "ok offset samples rate channels first8" for a file.
+#import <stdlib>
+#import "sfxcore"
+#import "wavio"
+i16 buf[4000];
+fnv main() {
+    String[] a = Env::args();
+    if a[1] == "write" {
+        Sfx::init(a[3].to_int());
+        Sfx::square(0, 1000, 80);
+        i64 n = a[4].to_int();
+        Sfx::mix((i16^)@buf, n);
+        jout << Wavio::write(a[2], (i16^)@buf, n, a[3].to_int()) << "\n";
+    }
+    if a[1] == "read" {
+        String b = Wavio::read(a[2]);
+        i64 info[4];
+        bool ok = Sfx::wav_info(b.c(), b.len, (i64^)@info);
+        if !ok { jout << "refused\n"; return; }
+        i16^ d = (i16^)((i64)b.c() + info[0]);
+        String line = "ok " + stg(info[0]) + " " + stg(info[1]) + " " + stg(info[2]) + " " + stg(info[3]);
+        for i in 0..8 { line = line + " " + stg(d[i]); }
+        jout << line << "\n";
+    }
+}

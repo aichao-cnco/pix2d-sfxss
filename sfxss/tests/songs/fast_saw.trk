@@ -1,0 +1,11 @@
+rate: 22050
+tempo: 187
+inst s: saw vol=70 env=5,30,40,40
+inst t: triangle env=0,0,100,5
+pattern X:
+  bb3 s | f#4 t
+  -     | -
+  a0 s  | -
+  off   | b9 t
+  -     | off
+order: X X

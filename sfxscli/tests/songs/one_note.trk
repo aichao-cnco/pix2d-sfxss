@@ -1,0 +1,7 @@
+tempo: 120
+inst sq: square vol=100 env=0,0,100,0
+pattern P:
+  a4 sq
+  -
+  off
+order: P

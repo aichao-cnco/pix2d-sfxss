@@ -1,0 +1,46 @@
+// the player: timing of the rows and the notes on and off, worked out by hand. Tempo 120 and 8000 Hz: a row is 15 / 120 s = 0.125 s = 1000 samples. A4 = 440 Hz: step = 440 * 2^32 / 8000 = 236223201; the phase passes 2^31 (the wave goes low) at
+// sample 10 (10 * 236223201 = 2362232010 > 2147483648; 9 * ... = 2126008809 is not), and goes high again at sample 19 (19 * 236223201 mod 2^32 = 192,...). Build: jexcmp -I src tests/player_test.jex
+#import <stdlib>
+#import "player"
+int n_bad = 0;
+int n_run = 0;
+i16 out[3000];
+void check(String name, i64 got, i64 want) { n_run += 1; if got != want { jout << "FAIL " << name << " got " << got << " want " << want << "\n"; n_bad += 1; } }
+void checkb(String name, bool got, bool want) { n_run += 1; if got != want { jout << "FAIL " << name << "\n"; n_bad += 1; } }
+fnv main() {
+    Sfx::init(8000);
+    Player::reset();
+    Player::inst(0, 1, 100, 0, 0, 100, 0);
+    checkb("note on row 0", Player::note_on(0, 0, 440000, 0, 0), true);
+    checkb("note off on row 2", Player::note_off(2, 0), true);
+    checkb("an event on an earlier row is refused", Player::note_on(1, 0, 440000, 0, 0), false);
+    checkb("a channel of 8 is refused", Player::note_on(5, 8, 440000, 0, 0), false);
+    Player::begin(120, 3);
+    check("row 0 starts at 0", Player::row_start(0), 0); check("row 1 starts at 1000", Player::row_start(1), 1000); check("row 3 starts at 3000", Player::row_start(3), 3000);
+    checkb("not done at the start", Player::done(), false);
+    Player::render((i16^)@out, 3000);
+    check("sample 0 high", out[0], 20000); check("sample 9 high", out[9], 20000); check("sample 10 low", out[10], 0 - 20000); check("sample 18 low", out[18], 0 - 20000); check("sample 19 high", out[19], 20000);
+    check("sample 1999 (still sounding in row 1)", out[1999], 0 - 20000);
+    check("sample 2000 (the note is off on row 2: release 0)", out[2000], 0); check("sample 2999", out[2999], 0);
+    checkb("done: every row has begun and no voice is on", Player::done(), true);
+    // the same in two renders of 1500 samples: the result does not depend on the size of the pieces
+    Sfx::init(8000);
+    Player::begin(120, 3);
+    Player::render((i16^)@out, 1500);
+    Player::render((i16^)((i64)@out + 3000), 1500);
+    check("pieces: sample 10", out[10], 0 - 20000); check("pieces: sample 1999", out[1999], 0 - 20000); check("pieces: sample 2000", out[2000], 0);
+    // tempo and rate: 187 beats a minute at 22050 Hz: row 3 begins at 3 * 22050 * 15 / 187 = 5306 (cut)
+    Sfx::init(22050);
+    Player::begin(187, 8);
+    check("row 3 at 187 and 22050", Player::row_start(3), 5306);
+    // a note on another channel is another voice: two notes sum
+    Sfx::init(8000);
+    Player::reset();
+    Player::inst(0, 1, 100, 0, 0, 100, 0);
+    Player::note_on(0, 0, 1000000, 0, 50);
+    Player::note_on(0, 1, 1000000, 0, 50);
+    Player::begin(120, 1);
+    Player::render((i16^)@out, 8);
+    check("1000 Hz at volume 50 on two channels: 10000 + 10000", out[0], 20000); check("and low", out[4], 0 - 20000);
+    if n_bad == 0 { jout << "PASS " << n_run << "/" << n_run << "\n"; } else { jout << "FAILED " << n_bad << " of " << n_run << "\n"; }
+}

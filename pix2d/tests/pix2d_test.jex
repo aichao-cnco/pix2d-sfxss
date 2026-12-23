@@ -1,0 +1,138 @@
+// the cases of pix2d 0.1.0 (the stack, the .ascii reader, the PNG strip reader, the draw). Expected values are worked out by hand
+// (the picture of the stack below) and the PNG strip is made by Python's zlib and struct.
+#import <stdlib>
+#import <deflate>
+#import <png>
+#import <pix2d>
+int n_bad = 0;
+int n_run = 0;
+void check_int(String name, i64 got, i64 want) { n_run += 1; if got != want { jout << "FAIL " << name << " got " << got << " want " << want << "\n"; n_bad += 1; } }
+void check_true(String name, bool ok) { n_run += 1; if !ok { jout << "FAIL " << name << "\n"; n_bad += 1; } }
+void check_text(String name, String got, String want) { n_run += 1; if got != want { jout << "FAIL " << name << "\ngot:\n" << got << "want:\n" << want << "\n"; n_bad += 1; } }
+i64 hexv(char c) { if c >= '0' && c <= '9' { return c - '0'; } return c - 'a' + 10; }
+String unhex(String h) { String o = ""; for i in 0..(h.len / 2) { o.push((char)(hexv(h[2 * i]) * 16 + hexv(h[2 * i + 1]))); } return o; }
+
+String ascii4() {
+    return "pix2d-ascii 1\n# a red disc with a white top\nsize 4 4 2\nheight 1\npalette\n  . = transparent\n  r = #d03030\n  w = #f0f0f0\nend\nslice 0\n.rr.\nrrrr\nrrrr\n.rr.\nslice 1\n....\n.ww.\n.ww.\n....\n";
+}
+
+fnv main() {
+    Result<Stack, Error> r = Pix2d::from_ascii(ascii4());
+    check_true("the ascii stack is read", r.is_ok());
+    Stack s = r.take();
+    check_int("w", s.w, 4);
+    check_int("h", s.h, 4);
+    check_int("n", s.n, 2);
+    check_int("layer", s.layer, 1);
+    check_int("slice 0 (1,0) is red", s.rgba(0, 1, 0), 0xd03030ff);
+    check_int("slice 0 (0,0) is empty", s.alpha(0, 0, 0), 0);
+    check_int("slice 1 (1,1) is white", s.rgba(1, 1, 1), 0xf0f0f0ff);
+    check_int("slice 1 (0,1) is empty", s.alpha(1, 0, 1), 0);
+    // the picture, worked out by hand: slice 1 goes 1 dot up, so its rows 1 and 2 land on the rows 8 and 9; it covers the red dots under it
+    Frame f = Frame::make(8, 12);
+    f.clear(0);
+    s.draw(@f, 2, 8);
+    String want = "........\n........\n........\n........\n........\n........\n........\n........\n...aa...\n..baab..\n..bbbb..\n...bb...\n";
+    check_text("the drawn stack", f.to_text(), want);
+    check_int("outside the picture is empty", f.get(99, 99), 0);
+    check_int("white covers red at (3, 8)", f.get(3, 8), 0xf0f0f0ff);
+    check_int("red stays at (2, 9)", f.get(2, 9), 0xd03030ff);
+    // drawing near the edge cuts the dots that fall outside, nothing breaks
+    Frame g = Frame::make(3, 3);
+    g.clear(0);
+    s.draw(@g, 0, 2);
+    check_int("a cut picture: dot (1, 2) is white (slice 1 row 1 covers slice 0 row 0)", g.get(1, 2), 0xf0f0f0ff);
+    check_int("a cut picture: dot (0, 2) stays empty", g.get(0, 2), 0);
+
+    // errors name the line and the column
+    Result<Stack, Error> e1 = Pix2d::from_ascii("pix2d-ascii 1\nsize 2 1 1\npalette\n. = transparent\nr = #ff0000\nend\nslice 0\nrrr\n");
+    check_true("a line that is too long is an error", e1.is_err());
+    Result<Stack, Error> e2 = Pix2d::from_ascii("pix2d-ascii 1\nsize 2 1 1\npalette\n. = transparent\nend\nslice 0\n.x\n");
+    check_true("a character outside the palette is an error", e2.is_err());
+    Result<Stack, Error> e3 = Pix2d::from_ascii("hello\n");
+    check_true("a wrong first line is an error", e3.is_err());
+    Result<Stack, Error> e4 = Pix2d::from_ascii("pix2d-ascii 1\nsize 2 1 2\npalette\n. = transparent\nend\nslice 0\n..\n");
+    check_true("a missing slice is an error", e4.is_err());
+
+    // the PNG strip (8 x 2: slice 0 red, slice 1 blue with its dot (0, 0) empty)
+    Result<Stack, Error> p = Pix2d::from_png_strip(unhex("89504e470d0a1a0a0000000d494844520000000800000002080600000065949ded0000001849444154789c63f8cfc0f01f193380019210a60214ee7f00afbc1de3335a86f60000000049454e44ae426082"), 2, 2);
+    check_true("the png strip is read", p.is_ok());
+    Stack ps = p.take();
+    check_int("png w", ps.w, 4);
+    check_int("png h", ps.h, 2);
+    check_int("png n", ps.n, 2);
+    check_int("png layer", ps.layer, 2);
+    check_int("png slice 0 (3, 1) is red", ps.rgba(0, 3, 1), 0xff0000ff);
+    check_int("png slice 1 (0, 0) is empty", ps.alpha(1, 0, 0), 0);
+    check_int("png slice 1 (1, 0) is blue", ps.rgba(1, 1, 0), 0x0000ffff);
+    Result<Stack, Error> pb = Pix2d::from_png_strip(unhex("89504e470d0a1a0a0000000d494844520000000800000002080600000065949ded0000001849444154789c63f8cfc0f01f193380019210a60214ee7f00afbc1de3335a86f60000000049454e44ae426082"), 3, 1);
+    check_true("a strip whose width is not divisible is an error", pb.is_err());
+
+
+    // ---- X1: rotation, scale, shading, outline (the turned pictures are worked out with the same whole-number formula in Python; 0 and 90 degrees by hand)
+    Result<Stack, Error> r3 = Pix2d::from_ascii("pix2d-ascii 1\nsize 3 3 1\npalette\n  r = #ff0000\n  g = #00ff00\n  b = #0000ff\nend\nslice 0\nrrr\nggg\nbbb\n");
+    check_true("the 3x3 stack is read", r3.is_ok());
+    Stack s3 = r3.take();
+    Sprite a0 = Render::stack(@s3, 0, 1, 100);
+    check_text("3x3 at 0 degrees", a0.f.to_text(), "........\n........\n........\n........\n...aaa..\n...bbb..\n...ccc..\n........\n........\n");
+    Sprite a90 = Render::stack(@s3, 90, 1, 100);
+    check_text("3x3 at 90 degrees: the rows became columns", a90.f.to_text(), "........\n........\n........\n........\n...abc..\n...abc..\n...abc..\n........\n........\n");
+    Sprite a30 = Render::stack(@s3, 30, 1, 100);
+    check_text("3x3 at 30 degrees", a30.f.to_text(), "........\n........\n........\n........\n...abb..\n...caa..\n...cca..\n........\n........\n");
+    Sprite a45 = Render::stack(@s3, 45, 1, 100);
+    check_text("3x3 at 45 degrees (no holes)", a45.f.to_text(), "........\n........\n........\n....a...\n...baa..\n..ccbaa.\n...ccb..\n....c...\n........\n");
+    check_int("sin 30", pix_sin(30), 512);
+    check_int("sin 90", pix_sin(90), 1024);
+    check_int("cos 90", pix_cos(90), 0);
+    check_int("sin 210", pix_sin(210), 0 - 512);
+    check_int("sin -30", pix_sin(0 - 30), 0 - 512);
+    check_int("sin 390 is sin 30", pix_sin(390), 512);
+
+    // a 2 x 1 stack: red and blue; the standing dot is the middle of the bottom slice
+    Result<Stack, Error> r2 = Pix2d::from_ascii("pix2d-ascii 1\nsize 2 1 1\nheight 1\npalette\n  r = #ff0000\n  b = #0000ff\nend\nslice 0\nrb\n");
+    Stack s2 = r2.take();
+    Sprite q0 = Render::stack(@s2, 0, 1, 100);
+    check_int("sprite w", q0.f.w, 5);
+    check_int("sprite h", q0.f.h, 6);
+    check_int("standing dot x", q0.ox, 2);
+    check_int("standing dot y", q0.oy, 3);
+    check_int("red at (1, 3)", q0.f.get(1, 3), 0xff0000ff);
+    check_int("blue at (2, 3)", q0.f.get(2, 3), 0x0000ffff);
+    Sprite q90 = Render::stack(@s2, 90, 1, 100);
+    check_int("90 degrees: red at (2, 2)", q90.f.get(2, 2), 0xff0000ff);
+    check_int("90 degrees: blue at (2, 3)", q90.f.get(2, 3), 0x0000ffff);
+    Sprite q2 = Render::stack(@s2, 0, 2, 100);
+    check_int("scale 2: sprite w", q2.f.w, 10);
+    check_int("scale 2: red block (3, 7)", q2.f.get(3, 7), 0xff0000ff);
+    check_int("scale 2: red block (4, 8)", q2.f.get(4, 8), 0xff0000ff);
+    check_int("scale 2: blue block (5, 7)", q2.f.get(5, 7), 0x0000ffff);
+    check_int("scale 2: blue block (6, 8)", q2.f.get(6, 8), 0x0000ffff);
+    check_int("scale 2: nothing at (7, 7)", q2.f.get(7, 7), 0);
+    q0.outline(0x000000ff);
+    check_text("the outline of the 2x1 stack", q0.f.to_text(), ".....\n.....\n.aa..\nabca.\n.aa..\n.....\n");
+    // shading: two slices, 50 percent at the bottom, 100 at the top (0xd03030 * 50 / 100 = 0x681818)
+    Result<Stack, Error> rs = Pix2d::from_ascii(ascii4());
+    Stack ss = rs.take();
+    Sprite sh = Render::stack(@ss, 0, 1, 50);
+    check_int("the bottom slice is half as bright", sh.f.get(sh.ox - 2 + 1, sh.oy - 2 + 3), 0x681818ff);
+    check_int("the top slice keeps its colour", sh.f.get(sh.ox - 2 + 1, sh.oy - 2 + 1 - 1), 0xf0f0f0ff);
+    // a sprite drawn on a picture: the standing dot goes to (x, y)
+    Frame dest = Frame::make(8, 8);
+    dest.clear(0);
+    q2.draw(@dest, 4, 5);
+    check_int("sprite on a picture: red at (2, 5)", dest.get(2, 5), 0xff0000ff);
+    check_int("sprite on a picture: blue at (4, 5)", dest.get(4, 5), 0x0000ffff);
+
+
+    // the picture as text for a terminal
+    Frame ft = Frame::make(3, 2);
+    ft.clear(0);
+    ft.set(0, 0, 0xffffffff);
+    ft.set(1, 0, 0x000000ff);
+    ft.set(2, 0, 0x808080ff);
+    ft.set(1, 1, 0xff0000ff);
+    check_text("to_ascii: white, black, grey; empty is a blank; grey is 128 of 255 so the 5th character, red is 30 percent so the 3rd", ft.to_ascii(" .:-=+*#%@"), "@ =\n : \n");
+    check_text("to_ascii with a two letter ramp", ft.to_ascii(".#"), "#..\n . \n");
+    check_text("to_ansi: a coloured dot is two blanks on a background", ft.to_ansi(), "\x1b[48;2;255;255;255m  \x1b[0m\x1b[48;2;0;0;0m  \x1b[0m\x1b[48;2;128;128;128m  \x1b[0m\n  \x1b[48;2;255;0;0m  \x1b[0m  \n");
+    if n_bad == 0 { jout << "PASS " << n_run << "/" << n_run << "\n"; } else { jout << n_bad << " of " << n_run << " failed\n"; }
+}

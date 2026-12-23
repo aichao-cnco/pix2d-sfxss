@@ -1,0 +1,214 @@
+// sfxscli 0.1.0 -- the command-line tool of the sound engine sfxss: render a song (.trk) to a WAV file, and tell what is in a song or a WAV file. Build: jexcmp -I ../sfxss/src tools/sfxscli.jex -o sfxscli   (the engine is the project sfxss, next to this one)
+// Help, wrong words and exit codes follow the command-line standard sections 1 to 3 (0 ok, 1 an error of the work, 2 wrong words). Written as a plain main until the library jexcli can carry it.
+#import <stdlib>
+#import "trk"
+#import "wavio"
+
+i16 buf[1024];
+
+String spaces(i64 n) { String o = ""; for i in 0..n { o.push(' '); } return o; }
+String marks(i64 n) { String o = ""; for i in 0..n { o.push('^'); } return o; }
+
+i64 dist(String a, String b) {
+    i64 la = a.len;
+    i64 lb = b.len;
+    i64[] prev = arr(lb + 1);
+    i64[] cur = arr(lb + 1);
+    for j in 0..lb + 1 { prev.push(j); cur.push(0); }
+    for i in 1..la + 1 {
+        cur[0] = i;
+        for j in 1..lb + 1 {
+            i64 cost = 1;
+            if a[i - 1] == b[j - 1] { cost = 0; }
+            i64 best = prev[j - 1] + cost;
+            if prev[j] + 1 < best { best = prev[j] + 1; }
+            if cur[j - 1] + 1 < best { best = cur[j - 1] + 1; }
+            cur[j] = best;
+        }
+        for j in 0..lb + 1 { prev[j] = cur[j]; }
+    }
+    i64 r = prev[lb];
+    prev.free();
+    cur.free();
+    return r;
+}
+
+// the word of `options` (separated by blanks) that is nearest to w, at most 2 edits away; "" when none
+String nearest(String w, String options) {
+    String[] words = options.split(" ");
+    String best = "";
+    i64 bd = 3;
+    for i in 0..words.len {
+        i64 d = dist(w, words[i]);
+        if d < bd { bd = d; best = words[i] + ""; }
+    }
+    words.free();
+    return best;
+}
+
+// the error of section 3: the line as typed, ^^^^ under the wrong word, the near word, the valid words, where to read on. Exit code 2.
+i64 wrong(String what, String[] a, i64 at, String options) {
+    jerr << "sfxscli: " << what << "\n";
+    String line = "";
+    i64 off = 0;
+    for i in 1..a.len {
+        if line.len > 0 { line.push(' '); }
+        if i == at { off = line.len; }
+        line.append(a[i]);
+    }
+    jerr << "  sfxscli " << line << "\n";
+    if at >= 1 && at < a.len { jerr << "          " << spaces(off) << marks(a[at].len) << "\n"; }
+    String w = "";
+    if at >= 1 && at < a.len { w = a[at] + ""; }
+    String near = nearest(w, options);
+    if near.len > 0 { if near.starts_with("-") { jerr << "did you mean:  " << near << "\n"; } else { jerr << "did you mean:  sfxscli " << near << "\n"; } }
+    jerr << "options:  " << options << "\n";
+    jerr << "see: sfxscli --help\n";
+    return 2;
+}
+// an error of the work (exit code 1): what happened and what to do next
+// a command that cannot run because words are missing (exit code 2): what is missing and the shortest form that works
+i64 usage(String what, String next) {
+    jerr << "sfxscli: " << what << "\n";
+    jerr << next << "\n";
+    return 2;
+}
+i64 failed(String what, String next) {
+    jerr << "sfxscli: " << what << "\n";
+    jerr << next << "\n";
+    return 1;
+}
+
+String short_help() {
+    return "sfxscli: render songs to sound files, and look inside them\n\nUSAGE   sfxscli COMMAND [ARGS] [FLAGS]\n\nCOMMANDS   render  info  help\n\nMORE    sfxscli help COMMAND   the page of one command\n        sfxscli help           every page\n\nFLAGS   -h, --help      this page\n        -V, --version   the version\n        --words         the words, for completion\n\nEXIT CODES   0 ok   1 an error of the work   2 wrong words\n\nNot yet: play, --json, completion, other formats than WAV.\n";
+}
+String page_render() {
+    return "USAGE\n  sfxscli render SONG.trk -o OUT.wav\n\nReads the song (the format is in docs/TRK.md) and writes a mono 16-bit WAV\nfile at the rate of the song. The file ends when the last note has faded (at\nmost 5 seconds after the last row). Nothing else is changed or sent.\n\nFLAGS\n  -o, --output FILE   the WAV file to write (required)\n  -h, --help          this page\n\nEXAMPLES\n  sfxscli render song.trk -o song.wav\n  sfxscli render song.trk --output=song.wav\n\nSEE ALSO\n  sfxscli info, docs/TRK.md\n\nNot yet: other formats than WAV, a volume flag.\n";
+}
+String page_info() {
+    return "USAGE\n  sfxscli info FILE\n\nTells what is in a song (.trk: title, rate, tempo, channels, rows, length)\nor in a WAV file (.wav: format, rate, samples, length). The file is only read.\n\nFLAGS\n  -h, --help   this page\n\nEXAMPLES\n  sfxscli info song.trk\n  sfxscli info song.wav\n\nSEE ALSO\n  sfxscli render\n";
+}
+String page_help() {
+    return "USAGE\n  sfxscli help [COMMAND]\n\nPrints the page of a command, or every page when no command is given.\n\nEXAMPLES\n  sfxscli help render\n  sfxscli help\n\nSEE ALSO\n  sfxscli --help\n";
+}
+
+String fmt_ms(i64 ms) {
+    i64 f = ms % 1000;
+    String frac = stg(f);
+    while frac.len < 3 { frac = "0" + frac; }
+    return stg(ms / 1000) + "." + frac;
+}
+
+// plays the song and, when fd >= 0, writes the samples; the number of samples (the rows, then the tail until nothing sounds, at most 5 seconds)
+i64 run(i64 fd) {
+    i64 n = 0;
+    i64 body = Player::row_start(Trk::rows());
+    while n < body {
+        i64 k = body - n;
+        if k > 1024 { k = 1024; }
+        Player::render((i16^)@buf, k);
+        if fd >= 0 { Wavio::append(fd, (i16^)@buf, k); }
+        n += k;
+    }
+    i64 cap = body + 5 * Trk::rate();
+    while !Player::done() && n < cap {
+        Player::render((i16^)@buf, 1);
+        if fd >= 0 { Wavio::append(fd, (i16^)@buf, 1); }
+        n += 1;
+    }
+    return n;
+}
+
+i64 cmd_render(String[] a) {
+    String song = "";
+    String out = "";
+    i64 i = 2;
+    while i < a.len {
+        String w = a[i] + "";
+        if w == "-h" || w == "--help" { jout << page_render(); return 0; }
+        if w == "-o" || w == "--output" {
+            if i + 1 >= a.len { return usage("render: " + w + " needs a file name", "the shortest working form:  sfxscli render song.trk -o song.wav\nsee: sfxscli help render"); }
+            out = a[i + 1] + "";
+            i += 2;
+            continue;
+        }
+        if w.starts_with("--output=") { out = w.slice(9, w.len); i += 1; continue; }
+        if w.starts_with("-") && w.len > 1 { return wrong("render: this flag is not known", a, i, "-o --output -h --help"); }
+        if song.len > 0 { return wrong("render: one song only", a, i, "-o --output -h --help"); }
+        song = w;
+        i += 1;
+    }
+    if song.len == 0 { return usage("render: the song file is missing", "the shortest working form:  sfxscli render song.trk -o song.wav\nsee: sfxscli help render"); }
+    if out.len == 0 { return usage("render: the output file is missing (-o FILE)", "the shortest working form:  sfxscli render " + song + " -o song.wav\nsee: sfxscli help render"); }
+    String text = Wavio::read(song);
+    if text.len == 0 { return failed("cannot read " + song, "check the name and that the file is not empty; see: sfxscli help render"); }
+    String e = Trk::load(text);
+    if e.len > 0 { return failed(song + ": " + e, "the format is in docs/TRK.md; see: sfxscli help info"); }
+    i64 n = run(0 - 1);
+    e = Trk::load(text);
+    i64 fd = Wavio::begin(out, Trk::rate(), n);
+    if fd < 0 { return failed("cannot write " + out, "check that the folder exists and may be written to"); }
+    i64 n2 = run(fd);
+    Wavio::end(fd);
+    jout << "wrote " << out << ": " << n2 << " samples, " << fmt_ms(n2 * 1000 / Trk::rate()) << " s, " << Trk::rate() << " Hz\n";
+    return 0;
+}
+
+i64 cmd_info(String[] a) {
+    String file = "";
+    for i in 2..a.len {
+        String w = a[i] + "";
+        if w == "-h" || w == "--help" { jout << page_info(); return 0; }
+        if w.starts_with("-") && w.len > 1 { return wrong("info: this flag is not known", a, i, "-h --help"); }
+        if file.len > 0 { return wrong("info: one file only", a, i, "-h --help"); }
+        file = w;
+    }
+    if file.len == 0 { return usage("info: the file is missing", "the shortest working form:  sfxscli info song.trk\nsee: sfxscli help info"); }
+    String data = Wavio::read(file);
+    if data.len == 0 { return failed("cannot read " + file, "check the name and that the file is not empty; see: sfxscli help info"); }
+    if file.ends_with(".trk") {
+        String e = Trk::load(data);
+        if e.len > 0 { return failed(file + ": " + e, "the format is in docs/TRK.md"); }
+        String t = Trk::title();
+        if t.len == 0 { t = "(none)"; }
+        jout << "file:      " << file << "\n";
+        jout << "title:     " << t << "\n";
+        jout << "rate:      " << Trk::rate() << " Hz\n";
+        jout << "tempo:     " << Trk::tempo() << " beats a minute\n";
+        jout << "channels:  " << Trk::channels() << "\n";
+        jout << "rows:      " << Trk::rows() << "\n";
+        jout << "length:    " << fmt_ms(Player::row_start(Trk::rows()) * 1000 / Trk::rate()) << " s (until the last row begins)\n";
+        return 0;
+    }
+    if file.ends_with(".wav") {
+        i64 info[4];
+        if !Sfx::wav_info(data.c(), data.len, (i64^)@info) { return failed(file + ": not a 16-bit PCM WAV file", "only 16-bit PCM, mono or stereo, is read"); }
+        jout << "file:      " << file << "\n";
+        jout << "format:    16-bit PCM, " << info[3] << " channel(s)\n";
+        jout << "rate:      " << info[2] << " Hz\n";
+        jout << "samples:   " << info[1] << "\n";
+        jout << "length:    " << fmt_ms(info[1] * 1000 / info[2]) << " s\n";
+        return 0;
+    }
+    return failed("info: the name of the file must end in .trk or .wav", "see: sfxscli help info");
+}
+
+fn main() {
+    String[] a = Env::args();
+    if a.len < 2 { jout << short_help(); return 0; }
+    String w = a[1] + "";
+    if w == "--help" || w == "-h" { jout << short_help(); return 0; }
+    if w == "--version" || w == "-V" { jout << "sfxscli 0.1.0\n"; return 0; }
+    if w == "--words" { jout << "# sfxscli 0.1.0\nrender\ninfo\nhelp\n--help\n-h\n--version\n-V\n--words\n--output\n-o\n"; return 0; }
+    if w == "render" { return cmd_render(a); }
+    if w == "info" { return cmd_info(a); }
+    if w == "help" {
+        if a.len == 2 { jout << page_render() << "\n" << page_info() << "\n" << page_help(); return 0; }
+        String c = a[2] + "";
+        if c == "render" { jout << page_render(); return 0; }
+        if c == "info" { jout << page_info(); return 0; }
+        if c == "help" { jout << page_help(); return 0; }
+        return wrong("help: there is no command called " + c, a, 2, "render info help");
+    }
+    return wrong("this is not a command: " + w, a, 1, "render info help");
+}

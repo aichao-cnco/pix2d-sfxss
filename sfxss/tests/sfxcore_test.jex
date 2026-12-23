@@ -1,0 +1,124 @@
+// sfxcore: every expected number is worked out by hand from the rules in the header (square level 20000 at volume 100, phase 32 bits, pcm in 16.16). Build: jexcmp -I src tests/sfxcore_test.jex
+#import <stdlib>
+#import "sfxcore"
+int n_bad = 0;
+int n_run = 0;
+void check(String name, i64 got, i64 want) { n_run += 1; if got != want { jout << "FAIL " << name << " got " << got << " want " << want << "\n"; n_bad += 1; } }
+i16 buf[64];
+i16 data[8];
+void checkb(String name, bool got, bool want) { n_run += 1; if got != want { jout << "FAIL " << name << "\n"; n_bad += 1; } }
+void expect(String name, i64[] want) {
+    for i in 0..want.len { check(name + " [" + stg(i) + "]", buf[i], want[i]); }
+}
+i64[] list(i64 a, i64 b, i64 c, i64 d, i64 e, i64 f, i64 g, i64 h) {
+    i64[] r = arr(8);
+    r.push(a); r.push(b); r.push(c); r.push(d); r.push(e); r.push(f); r.push(g); r.push(h);
+    return r;
+}
+fnv main() {
+    // 1000 Hz at 8000 Hz: step = 1000 * 2^32 / 8000 = 2^29, so the phase is 0, 1, 2 ... 7 times 2^29: the high half is the first 4 of every 8
+    Sfx::init(8000);
+    Sfx::square(0, 1000, 100);
+    Sfx::mix((i16^)@buf, 16);
+    i64[] w = list(20000, 20000, 20000, 20000, 0 - 20000, 0 - 20000, 0 - 20000, 0 - 20000);
+    expect("square period 1", w);
+    for i in 0..8 { check("square period 2 [" + stg(i) + "]", buf[8 + i], w[i]); }
+    w.free();
+    // volume 50 is half the level: 10000
+    Sfx::init(8000);
+    Sfx::square(0, 1000, 50);
+    Sfx::mix((i16^)@buf, 8);
+    check("volume 50 high", buf[0], 10000); check("volume 50 low", buf[4], 0 - 10000);
+    // 500 Hz: step 2^28: 8 samples high, 8 low
+    Sfx::init(8000);
+    Sfx::square(0, 500, 100);
+    Sfx::mix((i16^)@buf, 16);
+    check("500 Hz sample 7", buf[7], 20000); check("500 Hz sample 8", buf[8], 0 - 20000); check("500 Hz sample 15", buf[15], 0 - 20000);
+    // two voices at 1000 Hz, volume 100: 40000 is cut to 32767, -40000 to -32768
+    Sfx::init(8000);
+    Sfx::square(0, 1000, 100);
+    Sfx::square(1, 1000, 100);
+    Sfx::mix((i16^)@buf, 8);
+    check("clip high", buf[0], 32767); check("clip high last", buf[3], 32767); check("clip low", buf[4], 0 - 32768); check("clip low last", buf[7], 0 - 32768);
+    check("two voices on", Sfx::voices(), 2);
+    // 1000 Hz and 500 Hz at volume 50 (10000 each): idx 0-3 20000, 4-7 0, 8-11 0, 12-15 -20000
+    Sfx::init(8000);
+    Sfx::square(0, 1000, 50);
+    Sfx::square(1, 500, 50);
+    Sfx::mix((i16^)@buf, 16);
+    check("sum 0", buf[0], 20000); check("sum 3", buf[3], 20000); check("sum 4", buf[4], 0); check("sum 7", buf[7], 0); check("sum 8", buf[8], 0); check("sum 11", buf[11], 0); check("sum 12", buf[12], 0 - 20000); check("sum 15", buf[15], 0 - 20000);
+    // stop and silence
+    Sfx::stop(0);
+    checkb("voice 0 off", Sfx::active(0), false); checkb("voice 1 on", Sfx::active(1), true);
+    Sfx::init(8000);
+    for i in 0..8 { buf[i] = 777; }
+    Sfx::mix((i16^)@buf, 8);
+    check("no voices: silence 0", buf[0], 0); check("no voices: silence 7", buf[7], 0);
+    // a pcm voice at normal speed (step 65536): the samples, then silence and the voice is off
+    data[0] = 100; data[1] = 200; data[2] = 300; data[3] = 400;
+    Sfx::pcm(2, (i16^)@data, 4, 65536, 100, false);
+    Sfx::mix((i16^)@buf, 6);
+    check("pcm 0", buf[0], 100); check("pcm 1", buf[1], 200); check("pcm 2", buf[2], 300); check("pcm 3", buf[3], 400); check("pcm 4 (ended)", buf[4], 0); check("pcm 5", buf[5], 0); checkb("pcm off", Sfx::active(2), false);
+    // volume 50: half (integer division: 100 * 50 / 100 = 50, 300 * 50 / 100 = 150)
+    Sfx::pcm(2, (i16^)@data, 4, 65536, 50, false);
+    Sfx::mix((i16^)@buf, 4);
+    check("pcm vol 50 [0]", buf[0], 50); check("pcm vol 50 [2]", buf[2], 150); check("pcm vol 50 [3]", buf[3], 200);
+    // half speed (step 32768): every sample twice; double speed (131072): every second sample
+    Sfx::pcm(2, (i16^)@data, 4, 32768, 100, false);
+    Sfx::mix((i16^)@buf, 8);
+    check("half speed [0]", buf[0], 100); check("half speed [1]", buf[1], 100); check("half speed [2]", buf[2], 200); check("half speed [5]", buf[5], 300); check("half speed [6]", buf[6], 400); check("half speed [7]", buf[7], 400);
+    Sfx::pcm(2, (i16^)@data, 4, 131072, 100, false);
+    Sfx::mix((i16^)@buf, 3);
+    check("double speed [0]", buf[0], 100); check("double speed [1]", buf[1], 300); check("double speed [2] (ended)", buf[2], 0);
+    // looping: 100 200 300 400 100 200
+    Sfx::pcm(2, (i16^)@data, 4, 65536, 100, true);
+    Sfx::mix((i16^)@buf, 6);
+    check("loop [3]", buf[3], 400); check("loop [4]", buf[4], 100); check("loop [5]", buf[5], 200); checkb("loop stays on", Sfx::active(2), true);
+    // a negative sample at volume 100 stays negative; a pcm voice mixes with a square (200 + 20000 = 20200)
+    Sfx::init(8000);
+    data[0] = 0 - 1000;
+    Sfx::pcm(0, (i16^)@data, 1, 65536, 100, true);
+    Sfx::mix((i16^)@buf, 2);
+    check("negative pcm", buf[0], 0 - 1000);
+    Sfx::init(8000);
+    data[0] = 200;
+    Sfx::pcm(0, (i16^)@data, 8, 65536, 100, false);
+    Sfx::square(1, 1000, 100);
+    Sfx::mix((i16^)@buf, 1);
+    check("pcm + square", buf[0], 20200);
+    // a bad voice number or rate does nothing
+    Sfx::init(8000);
+    Sfx::square(8, 1000, 100); Sfx::square(0 - 1, 1000, 100); Sfx::pcm(9, (i16^)@data, 1, 65536, 100, false);
+    check("bad voices", Sfx::voices(), 0);
+    // the hash of the samples of 1 second: FNV-1a over the bytes (low byte first); the expected number was computed by Python from the formula (8000 samples of +-20000, four high and four low), not by this program
+    Sfx::init(8000);
+    Sfx::square(0, 1000, 100);
+    i16^ second = (i16^)Mem::alloc(16000);
+    Sfx::mix(second, 8000);
+    check("1 second hash", Sfx::hash(second, 8000), 620861253);
+    Mem::free((void^)second);
+    // the WAV header: 44 bytes, 8000 Hz, mono, 16 bit, 4 samples (8 bytes of data)
+    char wav[52];
+    String h = "RIFF";
+    h.push((char)44); h.push((char)0); h.push((char)0); h.push((char)0);
+    h.append("WAVEfmt ");
+    h.push((char)16); h.push((char)0); h.push((char)0); h.push((char)0);
+    h.push((char)1); h.push((char)0); h.push((char)1); h.push((char)0);
+    h.push((char)64); h.push((char)31); h.push((char)0); h.push((char)0);         // 8000 = 0x1f40
+    h.push((char)128); h.push((char)62); h.push((char)0); h.push((char)0);         // byte rate 16000
+    h.push((char)2); h.push((char)0); h.push((char)16); h.push((char)0);
+    h.append("data");
+    h.push((char)8); h.push((char)0); h.push((char)0); h.push((char)0);
+    for i in 0..8 { h.push((char)(i + 1)); }
+    for i in 0..h.len { wav[i] = h[i]; }
+    i64 info[4];
+    checkb("wav ok", Sfx::wav_info((char^)@wav, h.len, (i64^)@info), true);
+    check("wav data at", info[0], 44); check("wav samples", info[1], 4); check("wav rate", info[2], 8000); check("wav channels", info[3], 1);
+    wav[34] = 8;
+    checkb("8 bit is refused", Sfx::wav_info((char^)@wav, h.len, (i64^)@info), false);
+    wav[34] = 16; wav[20] = 3;
+    checkb("float format is refused", Sfx::wav_info((char^)@wav, h.len, (i64^)@info), false);
+    checkb("short data is refused", Sfx::wav_info((char^)@wav, 20, (i64^)@info), false);
+    h.free();
+    if n_bad == 0 { jout << "PASS " << n_run << "/" << n_run << "\n"; } else { jout << "FAILED " << n_bad << " of " << n_run << "\n"; }
+}

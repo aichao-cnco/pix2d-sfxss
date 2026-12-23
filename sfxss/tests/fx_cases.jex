@@ -1,0 +1,12 @@
+// the client side of tests/fx_test.py: fx_cases RATE ID N prints the FNV hash of the first N samples of the recipe ID on voice 0
+#import <stdlib>
+#import "sfxcore"
+i16 buf[8000];
+fnv main() {
+    String[] a = Env::args();
+    Sfx::init(a[1].to_int());
+    Sfx::fx(0, a[2].to_int());
+    i64 n = a[3].to_int();
+    Sfx::mix((i16^)@buf, n);
+    jout << Sfx::hash((i16^)@buf, n) << " " << buf[0] << " " << buf[n - 1] << " " << Sfx::voices() << "\n";
+}

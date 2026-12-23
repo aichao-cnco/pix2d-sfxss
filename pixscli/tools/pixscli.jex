@@ -1,0 +1,149 @@
+// pixscli 0.2.0: the command line tool of the engine pix2d: look at a stack (.ascii) in the terminal.   pixscli help
+#import <stdlib>
+#import <deflate>
+#import <png>
+#import <pix2d>
+
+String version() { return "0.2.0"; }
+
+i64 lev(String a, String b) {
+    i64[] prev = arr(b.len + 2);
+    i64[] cur = arr(b.len + 2);
+    for j in 0..(b.len + 1) { prev.push(j); cur.push(0); }
+    for i in 1..(a.len + 1) {
+        cur[0] = i;
+        for j in 1..(b.len + 1) {
+            i64 c = 1;
+            if a[i - 1] == b[j - 1] { c = 0; }
+            i64 m = prev[j] + 1;
+            if cur[j - 1] + 1 < m { m = cur[j - 1] + 1; }
+            if prev[j - 1] + c < m { m = prev[j - 1] + c; }
+            cur[j] = m;
+        }
+        for j in 0..(b.len + 1) { prev[j] = cur[j]; }
+    }
+    return prev[b.len];
+}
+
+// says what is wrong, marks the word, names the word that was meant, lists the valid words (the caller returns 2)
+void wrong_word(String word, String words) {
+    jerr << "pixscli: unknown word \"" << word << "\"\n\n  pixscli " << word << "\n          ";
+    for i in 0..word.len { jerr << "^"; }
+    jerr << "\n";
+    String[] ws = words.split(" ");
+    String best = "";
+    i64 bd = 99;
+    for i in 0..ws.len { i64 d = lev(word, ws[i] + ""); if d < bd { bd = d; best = ws[i] + ""; } }
+    if bd <= 2 { jerr << "\ndid you mean:  pixscli " << best << "\n"; }
+    jerr << "\nwords: " << words << "\nsee: pixscli help\n";
+}
+
+void help_short() {
+    jout << "pixscli: look at a stack of slices (sprite stacking) in the terminal; the command line tool of the engine pix2d\n\n";
+    jout << "  pixscli COMMAND FILE [FLAGS]\n\n";
+    jout << "  info   what a stack is (size, slices, dots)\n";
+    jout << "  show   draw it turned, scaled, shaded, outlined\n";
+    jout << "  spin   draw it at 8 angles, one after the other\n";
+    jout << "  help   pixscli help COMMAND  a page\n\n";
+    jout << "  -V  the version     FILE is a .ascii file or a PNG strip (--slices N)\n";
+    jout << "Exit: 0 ok, 1 an error, 2 wrong words.\n";
+}
+
+void help_page(String c) {
+    if c == "info" {
+        jout << "USAGE\n  pixscli info FILE [--slices N]\n\nTells the size of the stack, how many slices and dots, and how many dots are lit.\n\nEXAMPLES\n  pixscli info disc.ascii\n  pixscli info tree.png --slices 12\n";
+    } else if c == "show" {
+        jout << "USAGE\n  pixscli show FILE [--angle DEG] [--scale N] [--dark PCT] [--outline] [--mode letters|ascii|color] [--slices N]\n\nDraws the stack turned by DEG degrees (default 0), every dot a block of N x N (default 1),\nshaded from PCT percent at the bottom to 100 at the top (default 100: no shading).\n\nFLAGS\n  --mode letters   one letter per colour (default)\n  --mode ascii     characters by brightness\n  --mode color     blocks with the colours (a colour terminal)\n  --outline        a black line around the picture\n\nEXAMPLES\n  pixscli show disc.ascii --angle 30\n  pixscli show disc.ascii --mode color --scale 2 --dark 60 --outline\n";
+    } else if c == "spin" {
+        jout << "USAGE\n  pixscli spin FILE [--scale N] [--mode letters|ascii|color]\n\nDraws the stack at 0, 45, 90 ... 315 degrees.\n\nEXAMPLES\n  pixscli spin disc.ascii\n";
+    } else {
+        help_short();
+    }
+}
+
+String read_file(String path) {
+    Result<String, Error> r = Fs::read_text(path);
+    if r.is_err() { return ""; }
+    return r.take();
+}
+
+Result<Stack, Error> load_stack(String path, i64 slices) {
+    if path.ends_with(".png") {
+        Result<String, Error> rb = Fs::read_bytes(path);
+        if rb.is_err() { return Result<Stack, Error>::Err(Error::make(ErrorKind::Invalid, "cannot read " + path)); }
+        String data = rb.take();
+        return Pix2d::from_png_strip(data, slices, 1);
+    }
+    Result<String, Error> r = Fs::read_text(path);
+    if r.is_err() { return Result<Stack, Error>::Err(Error::make(ErrorKind::Invalid, "cannot read " + path)); }
+    String text = r.take();
+    return Pix2d::from_ascii(text);
+}
+
+String draw_text(Sprite^ sp, String mode) {
+    if mode == "ascii" { return sp^.f.to_ascii(" .:-=+*#%@"); }
+    if mode == "color" { return sp^.f.to_ansi(); }
+    return sp^.f.to_text();
+}
+
+i64 main() {
+    String[] a = Env::args();
+    if a.len < 2 { help_short(); return 0; }
+    String cmd = a[1] + "";
+    String words = "info show spin help";
+    if cmd == "-V" || cmd == "--version" { jout << "pixscli " << version() << "\n"; return 0; }
+    if cmd == "-h" || cmd == "--help" { help_short(); return 0; }
+    if cmd == "help" { String c = ""; if a.len > 2 { c = a[2] + ""; } help_page(c); return 0; }
+    if cmd != "info" && cmd != "show" && cmd != "spin" { wrong_word(cmd, words); return 2; }
+    String file = "";
+    i64 angle = 0;
+    i64 scale = 1;
+    i64 dark = 100;
+    i64 slices = 1;
+    bool outline = false;
+    String mode = "letters";
+    i64 i = 2;
+    while i < a.len {
+        String o = a[i] + "";
+        if !o.starts_with("-") { if file.len == 0 { file = o; } else { wrong_word(o, "--angle --scale --dark --outline --mode --slices"); return 2; } i += 1; continue; }
+        if o == "--outline" { outline = true; i += 1; continue; }
+        if i + 1 >= a.len { jerr << "pixscli: " << o << " needs a value:  pixscli help " << cmd << "\n"; return 2; }
+        String v = a[i + 1] + "";
+        if o == "--angle" { angle = v.to_int(); }
+        else if o == "--scale" { scale = v.to_int(); }
+        else if o == "--dark" { dark = v.to_int(); }
+        else if o == "--slices" { slices = v.to_int(); }
+        else if o == "--mode" { mode = v; }
+        else { wrong_word(o, "--angle --scale --dark --outline --mode --slices"); return 2; }
+        i += 2;
+    }
+    if file.len == 0 { jerr << "pixscli: " << cmd << " needs a file:  pixscli " << cmd << " FILE\n"; return 2; }
+    if scale < 1 || scale > 16 { jerr << "pixscli: --scale is 1 to 16\n"; return 2; }
+    if mode != "letters" && mode != "ascii" && mode != "color" { jerr << "pixscli: --mode is letters, ascii or color\n"; return 2; }
+    Result<Stack, Error> r = load_stack(file, slices);
+    if r.is_err() {
+        switch r { Result::Err(e): { jerr << e.message << "\n"; } _: { } }
+        return 1;
+    }
+    Stack s = r.take();
+    if cmd == "info" {
+        i64 lit = 0;
+        for z in 0..s.n { for y in 0..s.h { for x in 0..s.w { if s.alpha(z, x, y) != 0 { lit += 1; } } } }
+        jout << file << ": " << s.w << " x " << s.h << " x " << s.n << " (width x height x slices), " << lit << " lit dots of " << (s.w * s.h * s.n) << ", a slice goes up " << s.layer << " dot(s)\n";
+        return 0;
+    }
+    if cmd == "show" {
+        Sprite sp = Render::stack(@s, angle, scale, dark);
+        if outline { sp.outline(0x000000ff); }
+        jout << draw_text(@sp, mode);
+        return 0;
+    }
+    i64 ang = 0;
+    while ang < 360 {
+        Sprite sp = Render::stack(@s, ang, scale, dark);
+        if outline { sp.outline(0x000000ff); }
+        jout << "angle " << ang << "\n" << draw_text(@sp, mode);
+        ang += 45;
+    }
+    return 0;
+}

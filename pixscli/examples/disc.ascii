@@ -1,0 +1,29 @@
+pix2d-ascii 1
+size 6 6 3
+height 1
+palette
+  . = transparent
+  r = #d03030
+  w = #f0f0f0
+end
+slice 0
+..rr..
+.rrrr.
+rrrrrr
+rrrrrr
+.rrrr.
+..rr..
+slice 1
+..rr..
+.rrrr.
+rrrrrr
+rrrrrr
+.rrrr.
+..rr..
+slice 2
+......
+..ww..
+.wwww.
+.wwww.
+..ww..
+......

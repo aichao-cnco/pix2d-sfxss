@@ -1,0 +1,74 @@
+// the synthesis of sfxcore: waves, envelopes, sweeps, noise. The numbers are worked out by hand (triangle, saw, ADSR, release, hold: see the comments) or taken from tests/model.py (noise, sweep), an independent
+// model written from the rules in the header. Build: jexcmp -I src tests/sfxsynth_test.jex
+#import <stdlib>
+#import "sfxcore"
+int n_bad = 0;
+int n_run = 0;
+i16 buf[64];
+void check(String name, i64 got, i64 want) { n_run += 1; if got != want { jout << "FAIL " << name << " got " << got << " want " << want << "\n"; n_bad += 1; } }
+void checkb(String name, bool got, bool want) { n_run += 1; if got != want { jout << "FAIL " << name << "\n"; n_bad += 1; } }
+void run(i64 n) { Sfx::mix((i16^)@buf, n); }
+void all(String name, i64 a0, i64 a1, i64 a2, i64 a3, i64 a4, i64 a5, i64 a6, i64 a7) {
+    check(name + "[0]", buf[0], a0); check(name + "[1]", buf[1], a1); check(name + "[2]", buf[2], a2); check(name + "[3]", buf[3], a3);
+    check(name + "[4]", buf[4], a4); check(name + "[5]", buf[5], a5); check(name + "[6]", buf[6], a6); check(name + "[7]", buf[7], a7);
+}
+fnv main() {
+    // triangle 1000 Hz at 8000 Hz, volume 100 (level 20000): the top 16 bits of the phase x = 8192 * i; x < 32768: 2x - 32768, else 2 * (65535 - x) - 32768; times 20000 / 32768 (cut toward 0)
+    //   i: 0 -32768 -> -20000, 1 -16384 -> -10000, 2 0, 3 16384 -> 10000, 4 32766 -> 19998, 5 16382 -> 9998, 6 -2 -> -1, 7 -16386 -> -10001
+    Sfx::init(8000);
+    Sfx::tone(0, 3, 1000, 100);
+    run(8);
+    all("triangle", 0 - 20000, 0 - 10000, 0, 10000, 19998, 9998, 0 - 1, 0 - 10001);
+    // saw: x - 32768 = -32768, -24576, -16384, -8192, 0, 8192, 16384, 24576 -> times 20000 / 32768
+    Sfx::init(8000);
+    Sfx::tone(0, 4, 1000, 100);
+    run(8);
+    all("saw", 0 - 20000, 0 - 15000, 0 - 10000, 0 - 5000, 0, 5000, 10000, 15000);
+    // ADSR on a square (+20000 x4, -20000 x4 ...): attack 4, decay 4, sustain 50, release 4. Levels (of 65536): attack 0 16384 32768 49152; decay 65536 57344 49152 40960; then 32768
+    //   samples: 0, 5000, 10000, 15000, -20000, -17500, -15000, -12500, 10000 (sustain: +20000 * 32768 / 65536), 10000
+    Sfx::init(8000);
+    Sfx::tone(0, 1, 1000, 100);
+    Sfx::env(0, 4, 4, 50, 4);
+    run(10);
+    all("adsr", 0, 5000, 10000, 15000, 0 - 20000, 0 - 17500, 0 - 15000, 0 - 12500);
+    check("sustain 1", buf[8], 10000); check("sustain 2", buf[9], 10000);
+    // the gate closes after 10 samples: the release falls from 32768 in 4 steps (32768 24576 16384 8192): +20000 -> 10000, 7500; then -20000 -> -5000, -2500; then the voice is off
+    Sfx::release(0);
+    run(5);
+    check("release 0", buf[0], 10000); check("release 1", buf[1], 7500); check("release 2", buf[2], 0 - 5000); check("release 3", buf[3], 0 - 2500); check("release 4", buf[4], 0);
+    checkb("voice off after the release", Sfx::active(0), false);
+    // hold: a gate of 6 samples, release 4: 4 high, 2 low at full level; then the release from 65536: 65536 49152 32768 16384 -> -20000, -15000, +10000, +5000; then off
+    Sfx::init(8000);
+    Sfx::tone(0, 1, 1000, 100);
+    Sfx::env(0, 0, 0, 100, 4);
+    Sfx::hold(0, 6);
+    run(12);
+    all("hold", 20000, 20000, 20000, 20000, 0 - 20000, 0 - 20000, 0 - 20000, 0 - 15000);
+    check("hold 8", buf[8], 10000); check("hold 9", buf[9], 5000); check("hold 10", buf[10], 0); check("hold 11", buf[11], 0);
+    checkb("hold: voice off", Sfx::active(0), false);
+    // a voice with no envelope stops at once on release
+    Sfx::init(8000);
+    Sfx::tone(0, 1, 1000, 100);
+    Sfx::release(0);
+    checkb("release without envelope", Sfx::active(0), false);
+    // noise (xorshift32 from 2463534242, the 16 bits (q >> 8) & 65535 minus 32768, times 20000 / 32768): the first four, from the model
+    Sfx::init(8000);
+    Sfx::tone(0, 5, 0, 100);
+    run(4);
+    check("noise 0", buf[0], 0 - 15109); check("noise 1", buf[1], 14186); check("noise 2", buf[2], 0 - 18695); check("noise 3", buf[3], 7552);
+    // a falling pitch: step 2^29, then 2^29 - 2^26 ... : the first six samples are high, the next six low (from the model)
+    Sfx::init(8000);
+    Sfx::tone(0, 1, 1000, 100);
+    Sfx::sweep(0, 0 - 67108864);
+    run(12);
+    check("sweep 5", buf[5], 20000); check("sweep 6", buf[6], 0 - 20000); check("sweep 11", buf[11], 0 - 20000); check("sweep 0", buf[0], 20000);
+    // a voice number outside 0 .. 7 and a wave that does not exist do nothing
+    Sfx::init(8000);
+    Sfx::tone(8, 1, 1000, 100); Sfx::tone(0, 2, 1000, 100); Sfx::tone(0, 9, 1000, 100); Sfx::env(9, 1, 1, 1, 1); Sfx::sweep(9, 5); Sfx::hold(9, 5);
+    check("nothing started", Sfx::voices(), 0);
+    // Sfx::ms: 150 ms at 8000 Hz is 1200 samples, at 22050 Hz 3307 (cut)
+    check("ms at 8000", Sfx::ms(150), 1200);
+    Sfx::init(22050);
+    check("ms at 22050", Sfx::ms(150), 3307);
+    if n_bad == 0 { jout << "PASS " << n_run << "/" << n_run << "\n"; } else { jout << "FAILED " << n_bad << " of " << n_run << "\n"; }
+}
