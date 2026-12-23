@@ -1,0 +1,100 @@
+pix2d-ascii 1
+size 8 8 10
+height 1
+palette
+  . = transparent
+  s = #8a8f98
+  d = #5b6068
+  r = #c0392b
+  w = #f4d03f
+end
+slice 0
+.dddddd.
+dssssssd
+dssssssd
+dssssssd
+dssssssd
+dssssssd
+dssssssd
+.dddddd.
+slice 1
+.dddddd.
+dssssssd
+dssssssd
+dssswssd
+dssssssd
+dssssssd
+dssssssd
+.dddddd.
+slice 2
+.dddddd.
+dssssssd
+dssssssd
+dssssssd
+dssssssd
+dssssssd
+dssssssd
+.dddddd.
+slice 3
+.dddddd.
+dssssssd
+dssssssd
+dssssssd
+dssssssd
+dssssssd
+dssssssd
+.dddddd.
+slice 4
+.dddddd.
+dssssssd
+dssswssd
+dssssssd
+dssssssd
+dssssssd
+dssssssd
+.dddddd.
+slice 5
+.dddddd.
+dssssssd
+dssssssd
+dssssssd
+dssssssd
+dssssssd
+dssssssd
+.dddddd.
+slice 6
+.dddddd.
+dssssssd
+dssssssd
+dssssssd
+dssssssd
+dssssssd
+dssssssd
+.dddddd.
+slice 7
+drdrdrdr
+rrrrrrrr
+drrrrrrd
+rrrrrrrr
+drrrrrrd
+rrrrrrrr
+drrrrrrd
+rdrdrdrd
+slice 8
+..rrrr..
+.rrrrrr.
+.rrrrrr.
+.rrrrrr.
+.rrrrrr.
+.rrrrrr.
+.rrrrrr.
+..rrrr..
+slice 9
+...rr...
+..rrrr..
+..rrrr..
+...rr...
+........
+........
+........
+........

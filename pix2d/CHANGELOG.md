@@ -1,6 +1,8 @@
 # Changelog of pix2d
 
 ## Unreleased
+* **Added: pictures made by the engine** (owner's wish: show that the project works): `examples/tree.ascii` (9x9x12), `examples/tower.ascii` (8x8x10), `examples/gallery.jex` (renders disc, tree and tower at 8 angles, shaded 55%..100% and outlined, into a 600 x 340 picture written as a PPM; 0.3 s on the phone) and `docs/images/gallery.png` (the PPM scaled 2x, 1200 x 680, 8.7 KB) shown on top of the README.
+
 * **Changed: the command line tool left the engine** (owner, 2026-12-23: the engine is only the engine, the tool is a project of its own): `tools/pixscli.jex` and its tests moved to `../pixscli`; `test.sh` now runs only the library test; `examples/disc.ascii` stays here as a sample for programs.
 
 * **Added: `Frame::to_ascii(ramp)` and `Frame::to_ansi()`** (the picture as text for a terminal: a character by brightness, or two blanks with the colour of the dot as the background); 3 checks by hand (white `@`, black blank, grey `=`, red `:`; the ANSI codes), 61 in all.

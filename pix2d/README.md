@@ -25,6 +25,14 @@ Design points: whole numbers only (every machine draws the same dots), no hidden
 * [Jex](https://github.com/C2k-studio/Jexcmp), the language and its compiler `jexcmp` (it makes the executable itself: no other tool is needed)
 * the library `png` (reads PNG strips), from [Jexcmp-libs](https://github.com/C2k-studio/Jexcmp-libs)
 
+<div align="center">
+
+![Three stacks (a disc, a tree, a tower) turned by 0, 45, 90 ... 315 degrees, shaded and outlined by pix2d](docs/images/gallery.png)
+
+*Three stacks of `examples/` (`disc.ascii`, `tree.ascii`, `tower.ascii`), each at 8 angles, shaded from 55% (bottom slice) to 100% (top slice) and outlined. Made by `examples/gallery.jex`, 61 lines of Jex on top of the engine; nothing but the CPU drew it.*
+
+</div>
+
 ## Getting started
 
 ### Prerequisites
@@ -106,9 +114,13 @@ pix2d/
 ├── tests/
 │   └── pix2d_test.jex     61 checks (worked out by hand and by a Python model)
 ├── examples/
-│   └── disc.ascii         a 6 x 6 x 3 example stack
+│   ├── disc.ascii         a 6 x 6 x 3 example stack
+│   ├── tree.ascii         a 9 x 9 x 12 tree
+│   ├── tower.ascii        an 8 x 8 x 10 tower
+│   └── gallery.jex        renders the three at 8 angles into one picture (PPM on the standard output)
 ├── docs/
-│   └── PLAN.md            the plan of the whole engine, the speed numbers, the decisions
+│   ├── PLAN.md            the plan of the whole engine, the speed numbers, the decisions
+│   └── images/gallery.png the picture above
 ├── test.sh                runs the library test and the tool test
 ├── CHANGELOG.md           every change, with names and numbers
 └── README.md

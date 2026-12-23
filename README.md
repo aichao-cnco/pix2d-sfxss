@@ -10,6 +10,12 @@
 
 ---
 
+<div align="center">
+
+![A disc, a tree and a tower drawn by pix2d at 8 angles](pix2d/docs/images/gallery.png)
+
+</div>
+
 ## Projects
 
 An **engine** is a library: you use it from your own program. A **tool** is a separate program that uses the engine from the command line.
