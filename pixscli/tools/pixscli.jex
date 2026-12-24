@@ -1,11 +1,12 @@
-// pixscli 0.3.0: the command line tool of the engine pix2d: look at a stack (.ascii) in the terminal.   pixscli help
+// pixscli 0.4.0: the command line tool of the engine pix2d: look at a stack (.ascii) in the terminal.   pixscli help
 #import <stdlib>
 #import <deflate>
 #import <png>
 #import <jpeg>
+#import <popupcanvas>
 #import <pix2d>
 
-String version() { return "0.3.0"; }
+String version() { return "0.4.0"; }
 
 i64 lev(String a, String b) {
     i64[] prev = arr(b.len + 2);
@@ -60,6 +61,14 @@ void help_page(String c) {
         jout << "USAGE\n  pixscli render FILE -o OUT.png [--angle DEG | --sheet N] [--scale N] [--dark PCT] [--outline] [--smooth N] [--light DEG] [--look flat|hd2d] [--bg RRGGBB] [--slices N]\n\nMakes a PNG picture of the stack: one angle (--angle, default 0) or a row of N angles (--sheet N: 0, 360/N, ...).\nEvery dot is a block of N x N pixels (--scale, default 4); --smooth N looks at each dot N x N times (smoother turns);\nthe background colour is --bg (default 2a3550); --look hd2d adds a shadow under each model, a glow, a blurred distance and dark corners. FILE is a .ascii or .vox file (MagicaVoxel), or a PNG strip (--slices N).\n\nEXAMPLES\n  pixscli render tree.vox -o tree.png --sheet 8 --dark 60 --outline\n  pixscli render disc.ascii -o disc.png --angle 30 --smooth 3 --scale 8\n  pixscli render house.vox -o house_hd.png --sheet 4 --look hd2d\n";
     } else if c == "pixelate" {
         jout << "USAGE\n  pixscli pixelate PHOTO -o OUT.png [--size N] [--colors K] [--dither N] [--scale N] [--saturate PCT] [--sharpen PCT] [--outline PCT] [--levels 0|1] [--bits 1..8] [--mode 2d|2.5d|hd] [--depth N] [--look flat|hd2d]\n\nMakes pixel art of a photograph (JPEG or PNG): the picture is made N dots wide (default 128), the lightness is stretched (--levels), the edges sharpened (--sharpen, 80) and the strong edges get a dark line (--outline, 35), the colours are cut down to K (default 24: median cut, then k-means; --bits 4 means 16 colours, --bits 8 means 256), --mode 2d is flat, --mode 2.5d makes a relief (a bright dot stands up to --depth slices), --mode hd adds the glow of HD-2D, the dots are given to the nearest colour (--dither 0 to 100 adds the ordered dither of a 4 x 4 matrix), and the result is made SCALE times bigger (default 6). --saturate 130 gives more colour; --look hd2d adds the glow and the dark corners.\n\nEXAMPLES\n  pixscli pixelate car.jpg -o car.png --size 96 --colors 24 --dither 30\n  pixscli pixelate car.jpg -o car_hd.png --size 80 --look hd2d\n";
+    } else if c == "view" {
+        jout << "USAGE\n  pixscli view FILE [--scale N] [--angle DEG] [--light DEG]\n\nShows the model in the screen (popup) window of the cmf app: drag a finger to turn it, the arrow keys turn it by 15 degrees, + and - change the size, l turns the light, h the HD-2D look, q ends. Outside the app it says so and exits with 1 (use show or render there).\n\nEXAMPLES\n  pixscli view house.vox\n  pixscli view tree.ascii --scale 6 --light 90\n";
+    } else if c == "convert" {
+        jout << "USAGE\n  pixscli convert FILE -o OUTDIR [--resolution N] [--fill] [--sheet N] [--scale N] [--light DEG] [--slices N]\n\nTurns a model (.obj with its .mtl, .vox, .ascii, or a PNG strip with --slices) into files other programs can take: NAME_slices.png (the slices side by side), NAME.stack.json (the manifest pix2d-stack/1) and with --sheet N a turntable NAME_sheet.png of N views. An .obj is drawn into --resolution dots along its longest side (default 32); --fill makes it solid.\n\nEXAMPLES\n  pixscli convert car.obj -o out --resolution 48 --fill --sheet 16\n  pixscli convert house.vox -o out\n";
+    } else if c == "sheet" {
+        jout << "USAGE\n  pixscli sheet FILE -o OUT.png [--frames N] [--scale N] [--fps N] [--bob AMP]\n\nMakes an animation sheet: the model turning once round (or, with --bob, going up and down by AMP dots) in N frames side by side, and OUT.sheet.json (pix2d-sheet/1: the cell size, the frames, the speed).\n";
+    } else if c == "inspect" {
+        jout << "USAGE\n  pixscli inspect out/NAME.stack.json\n\nTells what a manifest made by convert holds: the name, the slices, the dots, the colours and the files.\n\nEXAMPLES\n  pixscli inspect out/house.stack.json\n";
     } else if c == "spin" {
         jout << "USAGE\n  pixscli spin FILE [--scale N] [--mode letters|ascii|color]\n\nDraws the stack at 0, 45, 90 ... 315 degrees.\n\nEXAMPLES\n  pixscli spin disc.ascii\n";
     } else {
@@ -73,7 +82,19 @@ String read_file(String path) {
     return r.take();
 }
 
+i64 g_res = 32;                 // the dots along the longest side of an .obj (--resolution)
+bool g_fill = false;            // an .obj as a solid (--fill)
+
 Result<Stack, Error> load_stack(String path, i64 slices) {
+    if path.ends_with(".obj") {
+        Result<String, Error> ro = Fs::read_text(path);
+        if ro.is_err() { return Result<Stack, Error>::Err(Error::make(ErrorKind::Invalid, "cannot read " + path)); }
+        String mtl = "";
+        Result<String, Error> rm = Fs::read_text(path.slice(0, path.len - 4) + ".mtl");
+        if rm.is_ok() { mtl = rm.take(); }
+        String objtext = ro.take();
+        return Obj::to_stack(objtext, mtl, g_res, g_fill, 1);
+    }
     if path.ends_with(".vox") {
         Result<String, Error> rv = Fs::read_bytes(path);
         if rv.is_err() { return Result<Stack, Error>::Err(Error::make(ErrorKind::Invalid, "cannot read " + path)); }
@@ -417,15 +438,271 @@ i64 cmd_pixelate(String[] a) {
     return 0;
 }
 
+// ---- view: the model in the popup (screen) window of the cmf app: drag a finger to turn it, the arrow keys turn by 15 degrees, + and - change the size, l turns the light
+// (on / off), h the HD-2D look, q ends. Outside the app (there is no screen window) it says so and exits with 1.
+i64 cmd_view(String[] a) {
+    String file = "";
+    i64 scale = 4;
+    i64 angle = 30;
+    i64 light = 135;
+    i64 i = 2;
+    while i < a.len {
+        String o = a[i] + "";
+        if !o.starts_with("-") { file = o; i += 1; continue; }
+        if i + 1 >= a.len { jerr << "pixscli: " << o << " needs a value\n"; return 2; }
+        String v = a[i + 1] + "";
+        if o == "--scale" { scale = v.to_int(); }
+        else if o == "--angle" { angle = v.to_int(); }
+        else if o == "--light" { light = v.to_int(); }
+        else { wrong_word(o, "--scale --angle --light"); return 2; }
+        i += 2;
+    }
+    if file.len == 0 { jerr << "pixscli: view FILE [--scale N] [--angle DEG] [--light DEG]\n"; return 2; }
+    if scale < 1 || scale > 16 { jerr << "pixscli: --scale is 1 to 16\n"; return 2; }
+    if !PopupCanvas::available() { jerr << "pixscli: view needs the screen window of the cmf app (this terminal has none): use `pixscli show FILE` or `pixscli render FILE -o OUT.png`\n"; return 1; }
+    Stack s;
+    s.mat = "";
+    String low = file.lower() + "";
+    if low.ends_with(".vox") {
+        Result<String, Error> rv = Fs::read_bytes(file);
+        if rv.is_err() { jerr << "pixscli: cannot read " << file << "\n"; return 1; }
+        Result<Stack, Error> ps = Pix2d::from_vox(rv.take());
+        if ps.is_err() { jerr << "pixscli: " << file << " is not a .vox file that can be read\n"; return 1; }
+        s = ps.take();
+    } else {
+        Result<String, Error> rt = Fs::read_text(file);
+        if rt.is_err() { jerr << "pixscli: cannot read " << file << "\n"; return 1; }
+        Result<Stack, Error> ps2 = Pix2d::from_ascii(rt.take());
+        if ps2.is_err() { jerr << "pixscli: " << file << " is not an .ascii stack that can be read\n"; return 1; }
+        s = ps2.take();
+    }
+    i64 ww = 480;
+    i64 wh = 360;
+    PopupCanvas win = PopupCanvas::open(ww, wh);
+    if !win.ok { jerr << "pixscli: " << win.why << "\n"; return 1; }
+    bool lit_on = light >= 0;
+    bool hd = false;
+    bool dirty = true;
+    bool down = false;
+    i64 last_x = 0;
+    while win.alive {
+        if dirty {
+            Frame f = Frame::make(ww / 2, wh / 2);
+            f.clear(0);
+            Fx::background(@f, 0x2a3550);
+            Sprite sp;
+            if lit_on {
+                Stack ls = Render::lit(@s, angle, light);
+                sp = Render::smooth(@ls, angle, scale, 80, 2);
+            } else {
+                sp = Render::smooth(@s, angle, scale, 80, 2);
+            }
+            sp.outline(0x101018ff);
+            Fx::shadow(@f, f.w / 2, f.h * 2 / 3, scale * 6, scale * 2, 55);
+            sp.draw(@f, f.w / 2, f.h * 2 / 3 + 4);
+            if hd { Fx::hd2d(@f); }
+            for y in 0..wh {
+                for x in 0..ww {
+                    i64 c = f.get(x / 2, y / 2);
+                    win.sc.px[y * ww + x] = 4278190080 | (((c >> 24) & 255) << 16) | (((c >> 16) & 255) << 8) | ((c >> 8) & 255);
+                }
+            }
+            win.present();
+            dirty = false;
+        }
+        PopupEvent e = win.poll(60);
+        if e.is_down() { down = true; last_x = e.x; }
+        else if e.is_up() { down = false; }
+        else if e.is_move() && down {
+            i64 dx = e.x - last_x;
+            if dx >= 6 || dx <= 0 - 6 { angle = angle + dx * 360 / 240; last_x = e.x; dirty = true; }
+        } else if e.is_key() {
+            if e.key == 1004 { angle -= 15; dirty = true; }
+            else if e.key == 1003 { angle += 15; dirty = true; }
+            else if e.key == '+' || e.key == '=' { if scale < 16 { scale += 1; dirty = true; } }
+            else if e.key == '-' { if scale > 1 { scale -= 1; dirty = true; } }
+            else if e.key == 'l' { lit_on = !lit_on; if lit_on && light < 0 { light = 135; } dirty = true; }
+            else if e.key == 'h' { hd = !hd; dirty = true; }
+        }
+    }
+    win.close();
+    return 0;
+}
+
+// ---- convert: a model into the files that other programs take: a strip of the slices (PNG), a manifest (pix2d-stack/1, JSON) and a turntable sheet (PNG)
+String base_name(String path) {
+    i64 slash = 0 - 1;
+    for i in 0..path.len { if path[i] == '/' { slash = i; } }
+    String n = path.slice(slash + 1, path.len) + "";
+    i64 dot = 0 - 1;
+    for i in 0..n.len { if n[i] == '.' { dot = i; } }
+    if dot > 0 { n = n.slice(0, dot) + ""; }
+    return n;
+}
+
+i64 cmd_convert(String[] a) {
+    String file = "";
+    String out = "";
+    i64 sheet = 0;
+    i64 scale = 3;
+    i64 light = 135;
+    i64 slices = 1;
+    i64 i = 2;
+    while i < a.len {
+        String o = a[i] + "";
+        if o == "--fill" { g_fill = true; i += 1; continue; }
+        if !o.starts_with("-") { file = o; i += 1; continue; }
+        if i + 1 >= a.len { jerr << "pixscli: " << o << " needs a value\n"; return 2; }
+        String v = a[i + 1] + "";
+        if o == "-o" { out = v; }
+        else if o == "--resolution" { g_res = v.to_int(); }
+        else if o == "--sheet" { sheet = v.to_int(); }
+        else if o == "--scale" { scale = v.to_int(); }
+        else if o == "--light" { light = v.to_int(); }
+        else if o == "--slices" { slices = v.to_int(); }
+        else { wrong_word(o, "-o --resolution --fill --sheet --scale --light --slices"); return 2; }
+        i += 2;
+    }
+    if file.len == 0 || out.len == 0 { jerr << "pixscli: convert FILE -o OUTDIR [--resolution N] [--fill] [--sheet N] [--scale N] [--light DEG] [--slices N]\n"; return 2; }
+    if sheet < 0 || sheet > 64 || scale < 1 || scale > 16 { jerr << "pixscli: --sheet 0..64, --scale 1..16\n"; return 2; }
+    Result<Stack, Error> r = load_stack(file, slices);
+    if r.is_err() { jerr << "pixscli: cannot read " << file << " as a model (.obj .vox .ascii, or a .png strip with --slices)\n"; return 1; }
+    Stack s = r.take();
+    Dir::make_all(out);
+    String name = base_name(file);
+    // the strip: the slices side by side, slice 0 at the left
+    Frame strip = Frame::make(s.w * s.n, s.h);
+    strip.clear(0);
+    i64 dots = 0;
+    i64[] seen = arr(64);
+    for z in 0..s.n { for y in 0..s.h { for x in 0..s.w {
+        if s.alpha(z, x, y) == 0 { continue; }
+        i64 c = s.rgba(z, x, y);
+        strip.set(z * s.w + x, y, c);
+        dots += 1;
+        bool known = false;
+        for q in 0..seen.len { if seen[q] == c { known = true; } }
+        if !known && seen.len < 100000 { seen.push(c); }
+    } } }
+    String strip_name = name + "_slices.png";
+    Fs::write_bytes(out + "/" + strip_name, strip.to_png(1, 0));
+    String sheet_name = "";
+    if sheet > 0 {
+        i64 cell = (s.w + s.h) * scale + 2 * scale;
+        i64 hgt = cell + s.n * s.layer * scale;
+        Frame pic = Frame::make(cell * sheet, hgt);
+        pic.clear(0);
+        for k in 0..sheet {
+            i64 ang = k * 360 / sheet;
+            Sprite sp;
+            if light >= 0 {
+                Stack ls = Render::lit(@s, ang, light);
+                sp = Render::smooth(@ls, ang, scale, 80, 2);
+            } else {
+                sp = Render::smooth(@s, ang, scale, 80, 2);
+            }
+            sp.outline(0x101018ff);
+            sp.draw(@pic, k * cell + sp.ox, sp.oy);
+        }
+        sheet_name = name + "_sheet.png";
+        Fs::write_bytes(out + "/" + sheet_name, pic.to_png(1, 0));
+    }
+    String m = "{\n  \"format\": \"pix2d-stack/1\",\n  \"name\": \"" + name + "\",\n  \"size\": [" + stg(s.w) + ", " + stg(s.h) + ", " + stg(s.n) + "],\n  \"slices\": " + stg(s.n) + ",\n  \"layer\": " + stg(s.layer) + ",\n  \"voxels\": " + stg(dots) + ",\n  \"colors\": " + stg(seen.len) + ",\n  \"files\": {\n    \"strip\": \"" + strip_name + "\"";
+    if sheet > 0 { m = m + ",\n    \"sheet\": \"" + sheet_name + "\",\n    \"sheet_views\": " + stg(sheet) + ",\n    \"sheet_cell\": " + stg((s.w + s.h) * scale + 2 * scale); }
+    m = m + "\n  }\n}\n";
+    Fs::write_bytes(out + "/" + name + ".stack.json", m);
+    jout << out << "/" << name << ".stack.json: " << s.w << " x " << s.h << " x " << s.n << " (" << dots << " dots, " << seen.len << " colours)";
+    if sheet > 0 { jout << ", a sheet of " << sheet << " views"; }
+    jout << "\n";
+    return 0;
+}
+
+// sheet: a model turned into an animation sheet (the frames side by side, one PNG) and its manifest (pix2d-sheet/1, JSON)
+i64 cmd_sheet(String[] a) {
+    String file = "";
+    String out = "";
+    i64 frames = 8;
+    i64 scale = 3;
+    i64 fps = 12;
+    i64 amp = 0 - 1;
+    i64 slices = 1;
+    i64 i = 2;
+    while i < a.len {
+        String o = a[i] + "";
+        if o == "--fill" { g_fill = true; i += 1; continue; }
+        if !o.starts_with("-") { file = o; i += 1; continue; }
+        if i + 1 >= a.len { jerr << "pixscli: " << o << " needs a value\n"; return 2; }
+        String v = a[i + 1] + "";
+        if o == "-o" { out = v; }
+        else if o == "--frames" { frames = v.to_int(); }
+        else if o == "--scale" { scale = v.to_int(); }
+        else if o == "--fps" { fps = v.to_int(); }
+        else if o == "--bob" { amp = v.to_int(); }
+        else if o == "--resolution" { g_res = v.to_int(); }
+        else if o == "--slices" { slices = v.to_int(); }
+        else { wrong_word(o, "-o --frames --scale --fps --bob --resolution --slices"); return 2; }
+        i += 2;
+    }
+    if file.len == 0 || out.len == 0 { jerr << "pixscli: sheet FILE -o OUT.png [--frames N] [--scale N] [--fps N] [--bob AMP]\n"; return 2; }
+    if frames < 1 || frames > 64 || scale < 1 || scale > 16 || fps < 1 || fps > 120 || amp > 64 { jerr << "pixscli: --frames 1..64, --scale 1..16, --fps 1..120, --bob 0..64\n"; return 2; }
+    Result<Stack, Error> r = load_stack(file, slices);
+    if r.is_err() { jerr << "pixscli: cannot read " << file << " as a model (.obj .vox .ascii, or a .png strip with --slices)\n"; return 1; }
+    Stack s = r.take();
+    Sheet sh = Anim::turntable(@s, frames, scale, fps);
+    if amp >= 0 { sh = Anim::bob(@s, frames, scale, amp, fps); }
+    String png = out;
+    if !png.ends_with(".png") { png = png + ".png"; }
+    Fs::write_bytes(png, sh.f.to_png(1, 0));
+    String mpath = png.slice(0, png.len - 4) + ".sheet.json";
+    Fs::write_bytes(mpath, sh.json(base_name(png) + ".png"));
+    jout << png << ": " << frames << " frames of " << sh.cw << " x " << sh.ch << " (" << fps << " fps), " << mpath << "\n";
+    return 0;
+}
+
+// inspect a manifest (or a strip with --slices N): what is in it
+String json_word(String text, String key) {
+    i64 at = text.find("\"" + key + "\"");
+    if at < 0 { return ""; }
+    i64 colon = at + key.len + 2;
+    while colon < text.len && (text[colon] == ':' || text[colon] == ' ') { colon += 1; }
+    String v = "";
+    if colon < text.len && text[colon] == '"' {
+        colon += 1;
+        while colon < text.len && text[colon] != '"' { v.push(text[colon]); colon += 1; }
+        return v;
+    }
+    while colon < text.len && text[colon] != ',' && text[colon] != '\n' && text[colon] != '}' && text[colon] != ']' { v.push(text[colon]); colon += 1; }
+    return v.trim() + "";
+}
+i64 cmd_inspect(String[] a) {
+    if a.len < 3 { jerr << "pixscli: inspect MANIFEST.stack.json\n"; return 2; }
+    String path = a[2] + "";
+    Result<String, Error> r = Fs::read_text(path);
+    if r.is_err() { jerr << "pixscli: cannot read " << path << "\n"; return 1; }
+    String t = r.take();
+    if json_word(t, "format") != "pix2d-stack/1" { jerr << "pixscli: " << path << " is not a pix2d-stack/1 manifest\n"; return 1; }
+    jout << "name     " << json_word(t, "name") << "\n";
+    jout << "slices   " << json_word(t, "slices") << "  (layer " << json_word(t, "layer") << ")\n";
+    jout << "voxels   " << json_word(t, "voxels") << "  in " << json_word(t, "colors") << " colours\n";
+    jout << "strip    " << json_word(t, "strip") << "\n";
+    String sh = json_word(t, "sheet");
+    if sh.len > 0 { jout << "sheet    " << sh << "  (" << json_word(t, "sheet_views") << " views)\n"; }
+    return 0;
+}
+
 i64 main() {
     String[] a = Env::args();
     if a.len < 2 { help_short(); return 0; }
     String cmd = a[1] + "";
-    String words = "info show spin render pixelate help";
+    String words = "info show spin render pixelate view convert sheet inspect help";
     if cmd == "-V" || cmd == "--version" { jout << "pixscli " << version() << "\n"; return 0; }
     if cmd == "-h" || cmd == "--help" { help_short(); return 0; }
     if cmd == "help" { String c = ""; if a.len > 2 { c = a[2] + ""; } help_page(c); return 0; }
     if cmd == "pixelate" { return cmd_pixelate(a); }
+    if cmd == "view" { return cmd_view(a); }
+    if cmd == "convert" { return cmd_convert(a); }
+    if cmd == "sheet" { return cmd_sheet(a); }
+    if cmd == "inspect" { return cmd_inspect(a); }
     if cmd != "info" && cmd != "show" && cmd != "spin" && cmd != "render" { wrong_word(cmd, words); return 2; }
     String file = "";
     i64 angle = 0;

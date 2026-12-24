@@ -1,0 +1,43 @@
+// sfxfx: every number is worked out by hand
+#import <stdlib>
+#import "sfxfx"
+
+i64 n_run = 0;
+i64 n_bad = 0;
+void check(String name, i64 got, i64 want) { n_run += 1; if got != want { jout << "FAIL " << name << ": got " << got << ", want " << want << "\n"; n_bad += 1; } }
+i16 b[16];
+void fill(i64 v) { for i = 0 < 16; i++ { b[i] = (i16)v; } }
+
+fnv main() {
+    fill(1000); Fxa::gain((i16^)@b, 16, 50);
+    check("gain 50 percent", b[3], 500);
+    fill(30000); Fxa::gain((i16^)@b, 16, 200);
+    check("gain clips at 32767", b[0], 32767);
+    fill(0 - 30000); Fxa::gain((i16^)@b, 16, 200);
+    check("gain clips at -32768", b[0], 0 - 32768);
+    // a low pass of a step of 1024 with a = 128 (half): 512, 768, 896, 960
+    fill(1024); Fxa::lowpass((i16^)@b, 16, 128);
+    check("lowpass 1", b[0], 512); check("lowpass 2", b[1], 768); check("lowpass 3", b[2], 896); check("lowpass 4", b[3], 960);
+    // a = 256 lets everything through
+    fill(777); Fxa::lowpass((i16^)@b, 16, 256);
+    check("lowpass 256 is a copy", b[7], 777);
+    // the high pass takes the same away: 1024 - 512 = 512, 1024 - 768 = 256
+    fill(1024); Fxa::highpass((i16^)@b, 16, 128);
+    check("highpass 1", b[0], 512); check("highpass 2", b[1], 256);
+    check("highpass of a flat signal goes to 0 (late): the last is under 4", b[15] / 4, 0);
+    // echo: an impulse of 1000 at 0, delay 4, feedback 50, mix 100: 1000 at 0, 500 at 4, 250 at 8, 125 at 12
+    fill(0); b[0] = 1000; Fxa::echo((i16^)@b, 16, 4, 50, 100);
+    check("echo 0", b[0], 1000); check("echo 4", b[4], 500); check("echo 8", b[8], 250); check("echo 12", b[12], 125); check("echo 5 is silent", b[5], 0);
+    // fade from 100 to 0 over 16 samples: sample 0 = 100 percent, the last = 0
+    fill(1000); Fxa::fade((i16^)@b, 16, 100, 0);
+    check("fade start", b[0], 1000); check("fade end", b[15], 0); check("fade middle (i = 8: 100 - 100 * 8 / 15 = 47 percent)", b[8], 470);
+    fill(0); b[3] = 0 - 4000; b[9] = 2000;
+    check("peak", Fxa::peak((i16^)@b, 16), 4000);
+    Fxa::normalize((i16^)@b, 16, 20000);
+    check("normalize: the peak is the target", Fxa::peak((i16^)@b, 16), 20000);
+    check("normalize: the other one is half", b[9], 10000);
+    fill(0); Fxa::normalize((i16^)@b, 16, 20000);
+    check("normalize of silence stays silence", b[5], 0);
+    if n_bad == 0 { jout << "PASS " << n_run << "/" << n_run << "\n"; }
+    else { jout << n_bad << " of " << n_run << " failed\n"; }
+}

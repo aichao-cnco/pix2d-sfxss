@@ -155,12 +155,18 @@ struct Stack {
     i64 n;
     i64 layer;                  // how many dots one slice goes up when drawn
     String px;                  // w * h * n * 4 bytes: slice 0 first, each slice row by row from the top; red, green, blue, alpha
+    String mat;                 // "" (every dot is matte) or w * h * n bytes: the material of each dot (0 matte, 1 emissive, 2 metal, 3 glass), see Render::lit
 
     void free(self) { self.px.free(); }
     i64 red(self, i64 z, i64 x, i64 y) { return self.px[((z * self.h + y) * self.w + x) * 4] & 255; }
     i64 green(self, i64 z, i64 x, i64 y) { return self.px[((z * self.h + y) * self.w + x) * 4 + 1] & 255; }
     i64 blue(self, i64 z, i64 x, i64 y) { return self.px[((z * self.h + y) * self.w + x) * 4 + 2] & 255; }
     i64 alpha(self, i64 z, i64 x, i64 y) { return self.px[((z * self.h + y) * self.w + x) * 4 + 3] & 255; }
+    // the material of the dot: 0 matte, 1 emissive (glows), 2 metal (a bright spot where it faces the light), 3 glass
+    i64 kind(self, i64 z, i64 x, i64 y) {
+        if self.mat.len == 0 { return 0; }
+        return self.mat[(z * self.h + y) * self.w + x] & 255;
+    }
     // the dot as 0xRRGGBBAA
     i64 rgba(self, i64 z, i64 x, i64 y) {
         return (self.red(z, x, y) << 24) | (self.green(z, x, y) << 16) | (self.blue(z, x, y) << 8) | self.alpha(z, x, y);
@@ -178,6 +184,15 @@ struct Stack {
     }
 }
 
+
+i64 pix_isqrt(i64 v) { if v <= 0 { return 0; } i64 r = 1; while r * r <= v { r += 1; } return r - 1; }
+// the colour of a dot of a material in the light: pct is the percent that the faces gave; best is the best light on an open face (0 to 1024)
+i64 pix_material(i64 c, i64 kind, i64 pct, i64 best) {
+    if kind == 1 { return pix_shade(c, 135); }                                   // emissive: it glows, whatever the light
+    if kind == 2 { if best > 800 { return pix_shade(c, 135); } return pix_shade(c, pct * 80 / 100); }     // metal: dark, with a bright spot where a face looks at the light
+    if kind == 3 { return pix_shade(c, 60 + best * 70 / 1024); }                 // glass: dark, bright where the light strikes
+    return pix_shade(c, pct);
+}
 
 // ---- 0.2.0 (step X1): rotation, scale, shading, outline. Whole numbers only (a table of sine in 1/1024), so every machine draws the same dots.
 String pix_sintab() { return "0,18,36,54,71,89,107,125,143,160,178,195,213,230,248,265,282,299,316,333,350,367,384,400,416,433,449,465,481,496,512,527,543,558,573,587,602,616,630,644,658,672,685,698,711,724,737,749,761,773,784,796,807,818,828,839,849,859,868,878,887,896,904,912,920,928,935,943,949,956,962,968,974,979,984,989,994,998,1002,1005,1008,1011,1014,1016,1018,1020,1022,1023,1023,1024,1024"; }
@@ -277,6 +292,7 @@ struct Render {
     // 270 from behind; a dot with all its neighbours is 55. Draw the result with stack() / smooth() at the same angle.
     static Stack lit(Stack^ s, i64 angle, i64 la) {
         Stack r;
+        r.mat = "";
         r.w = s^.w; r.h = s^.h; r.n = s^.n; r.layer = s^.layer;
         r.px = "";
         i64 cs = pix_cos(angle);
@@ -287,6 +303,7 @@ struct Render {
             for y in 0..s^.h {
                 for x in 0..s^.w {
                     i64 pct = 55;
+                    i64 bestl = 0;
                     if s^.alpha(z, x, y) == 0 { pct = 100; }
                     bool top = z + 1 >= s^.n;
                     if !top { top = s^.alpha(z + 1, x, y) == 0; }
@@ -294,6 +311,7 @@ struct Render {
                         pct = 100;
                     } else if top {
                         pct = 100;
+                        bestl = 1024;
                     } else {
                         i64 best = 0;
                         for f in 0..4 {
@@ -311,12 +329,66 @@ struct Render {
                             if dot > best { best = dot; }
                         }
                         pct = 55 + 45 * best / 1024;
+                        bestl = best;
                     }
-                    i64 c = pix_shade(s^.rgba(z, x, y), pct);
+                    i64 c = pix_material(s^.rgba(z, x, y), s^.kind(z, x, y), pct, bestl);
                     r.px.push((char)((c >> 24) & 255));
                     r.px.push((char)((c >> 16) & 255));
                     r.px.push((char)((c >> 8) & 255));
                     r.px.push((char)(c & 255));
+                }
+            }
+        }
+        return r;
+    }
+
+    // the stack lit with normals (the shading of a rounded object): the normal of a dot is the sum of the faces of its voxel that are open (a top face, four side faces), so a dot at the edge
+    // of a ball gets a slanted normal; the light comes from la degrees on the screen (0 right, 90 front, 180 left, 270 behind) and from 45 degrees above; the percent is
+    // 45 + 55 * the cosine between the normal (turned by `angle`) and the light, at least 45. Materials as in lit().
+    static Stack lit_smooth(Stack^ s, i64 angle, i64 la) {
+        Stack r;
+        r.mat = "";
+        r.w = s^.w; r.h = s^.h; r.n = s^.n; r.layer = s^.layer;
+        r.mat = s^.mat + "";
+        r.px = "";
+        i64 cs = pix_cos(angle);
+        i64 sn = pix_sin(angle);
+        i64 el = pix_cos(45);                                                  // the light is 45 degrees above: the flat part of it is cos 45, the height sin 45
+        i64 lx = pix_cos(la) * el / 1024;
+        i64 ly = pix_sin(la) * el / 1024;
+        i64 lz = pix_sin(45);
+        for z in 0..s^.n {
+            for y in 0..s^.h {
+                for x in 0..s^.w {
+                    i64 c0 = s^.rgba(z, x, y);
+                    if s^.alpha(z, x, y) == 0 {
+                        r.px.push((char)((c0 >> 24) & 255)); r.px.push((char)((c0 >> 16) & 255)); r.px.push((char)((c0 >> 8) & 255)); r.px.push((char)(c0 & 255));
+                        continue;
+                    }
+                    i64 nx = 0; i64 ny = 0; i64 nz = 0;
+                    if z + 1 >= s^.n || s^.alpha(z + 1, x, y) == 0 { nz = 1; }
+                    for f in 0..4 {
+                        i64 dx = 0; i64 dy = 0;
+                        if f == 0 { dx = 0 - 1; } else if f == 1 { dx = 1; } else if f == 2 { dy = 0 - 1; } else { dy = 1; }
+                        i64 qx = x + dx; i64 qy = y + dy;
+                        bool open = qx < 0 || qy < 0 || qx >= s^.w || qy >= s^.h;
+                        if !open { open = s^.alpha(z, qx, qy) == 0; }
+                        if open { nx += dx; ny += dy; }
+                    }
+                    i64 pct = 45;
+                    i64 dot = 0;
+                    i64 len2 = nx * nx + ny * ny + nz * nz;
+                    if len2 > 0 {
+                        i64 sx = nx * cs - ny * sn;
+                        i64 sy = nx * sn + ny * cs;                          // x 1024
+                        i64 len = pix_isqrt(len2 * 1024 * 1024);              // the length x 1024
+                        dot = ((sx * lx + sy * ly) / 1024 + nz * 1024 * lz / 1024) * 1024 / len;
+                        if dot < 0 { dot = 0; }
+                        if dot > 1024 { dot = 1024; }
+                        pct = 45 + 55 * dot / 1024;
+                    }
+                    i64 c = pix_material(c0, s^.kind(z, x, y), pct, dot);
+                    r.px.push((char)((c >> 24) & 255)); r.px.push((char)((c >> 16) & 255)); r.px.push((char)((c >> 8) & 255)); r.px.push((char)(c & 255));
                 }
             }
         }
@@ -605,6 +677,7 @@ struct Pix2d {
         if !ok { return Result<Stack, Error>::Err(Error::make(ErrorKind::Invalid, "pix2d: the picture is not a PNG that can be read")); }
         if n < 1 || im.w % n != 0 { return Result<Stack, Error>::Err(Error::make(ErrorKind::Invalid, "pix2d: the width of the strip is not a whole number of slices")); }
         Stack s;
+        s.mat = "";
         s.w = im.w / n;
         s.h = im.h;
         s.n = n;
@@ -674,6 +747,7 @@ struct Pix2d {
             px[o + 3] = (char)255;
         }
         Stack st;
+        st.mat = "";
         st.w = sx;
         st.h = sy;
         st.n = sz;
@@ -692,6 +766,7 @@ struct Pix2d {
         i64[] pal_ch = arr(8);               // the characters of the palette
         i64[] pal_col = arr(8);              // their colours 0xRRGGBBAA
         Stack s;
+        s.mat = "";
         s.px = "";
         bool header = false;
         bool in_pal = false;
@@ -799,12 +874,14 @@ struct Model {
     i64 h;
     i64 n;
     i64[] c;
+    i64[] mk;                   // the material of each dot (0 matte, 1 emissive, 2 metal, 3 glass); made by the first call of set_kind / box_kind
 
     static Model make(i64 w, i64 h, i64 n) {
         Model m;
         m.w = w; m.h = h; m.n = n;
         m.c = arr(w * h * n + 1);
         for i in 0..(w * h * n) { m.c.push(0); }
+        m.mk = arr(1);
         return m;
     }
     void free(self) { self.c.free(); }
@@ -840,11 +917,26 @@ struct Model {
     }
     // the dots that are lit become empty inside the box (to cut a window or a hole)
     void clear_box(self, i64 x0, i64 y0, i64 z0, i64 x1, i64 y1, i64 z1) { self.box(x0, y0, z0, x1, y1, z1, 0); }
+    // the material of the dots of a block that are there now (see Stack::kind)
+    void box_kind(self, i64 x0, i64 y0, i64 z0, i64 x1, i64 y1, i64 z1, i64 kind) {
+        if self.mk.len == 0 { self.mk = arr(self.w * self.h * self.n + 1); for q in 0..(self.w * self.h * self.n) { self.mk.push(0); } }
+        for z in z0..z1 { for y in y0..y1 { for x in x0..x1 {
+            if x < 0 || y < 0 || z < 0 || x >= self.w || y >= self.h || z >= self.n { continue; }
+            self.mk[(z * self.h + y) * self.w + x] = kind;
+        } } }
+    }
+    i64 kind(self, i64 x, i64 y, i64 z) {
+        if self.mk.len == 0 || x < 0 || y < 0 || z < 0 || x >= self.w || y >= self.h || z >= self.n { return 0; }
+        return self.mk[(z * self.h + y) * self.w + x];
+    }
     i64 count(self) { i64 k = 0; for i in 0..self.c.len { if (self.c[i] & 255) != 0 { k += 1; } } return k; }
     Stack to_stack(self, i64 layer) {
         Stack s;
+        s.mat = "";
         s.w = self.w; s.h = self.h; s.n = self.n; s.layer = layer;
         s.px = "";
+        s.mat = "";
+        if self.mk.len > 0 { for q in 0..self.mk.len { s.mat.push((char)self.mk[q]); } }
         for i in 0..self.c.len {
             i64 c = self.c[i];
             s.px.push((char)((c >> 24) & 255));
@@ -886,6 +978,10 @@ struct Make {
         m.cylinder(1, 19, 0, 3, 2, 0, 2, dark); m.cylinder(1, 19, 0, 3, 2, 9, 11, dark);
         m.cylinder(1, 6, 0, 3, 1, 0, 1, chrome); m.cylinder(1, 6, 0, 3, 1, 10, 11, chrome);
         m.cylinder(1, 19, 0, 3, 1, 0, 1, chrome); m.cylinder(1, 19, 0, 3, 1, 10, 11, chrome);
+        m.box_kind(8, 0, 5, 16, 1, 8, 3); m.box_kind(8, 10, 5, 16, 11, 8, 3); m.box_kind(17, 2, 5, 18, 9, 7, 3); m.box_kind(6, 2, 5, 7, 9, 7, 3);   // the glass
+        m.box_kind(24, 2, 3, 25, 4, 4, 1); m.box_kind(24, 7, 3, 25, 9, 4, 1);                                  // the head lights glow
+        m.box_kind(1, 2, 3, 2, 4, 4, 1); m.box_kind(1, 7, 3, 2, 9, 4, 1);                                      // and the tail lights
+        m.box_kind(2, 1, 2, 24, 10, 5, 2);                                                                     // the paint is metallic
         return m;
     }
     // a tree: a trunk and a round crown of leaves
@@ -930,9 +1026,10 @@ struct Iso {
         for z in 0..m^.n { for y in 0..m^.h { for x in 0..m^.w {
             i64 c = m^.get(x, y, z);
             if (c & 255) == 0 { continue; }
-            if q == 1 { r.set(m^.h - 1 - y, x, z, c); }
-            else if q == 2 { r.set(m^.w - 1 - x, m^.h - 1 - y, z, c); }
-            else { r.set(y, m^.w - 1 - x, z, c); }
+            i64 kd = m^.kind(x, y, z);
+            if q == 1 { r.set(m^.h - 1 - y, x, z, c); if kd != 0 { r.box_kind(m^.h - 1 - y, x, z, m^.h - y, x + 1, z + 1, kd); } }
+            else if q == 2 { r.set(m^.w - 1 - x, m^.h - 1 - y, z, c); if kd != 0 { r.box_kind(m^.w - 1 - x, m^.h - 1 - y, z, m^.w - x, m^.h - y, z + 1, kd); } }
+            else { r.set(y, m^.w - 1 - x, z, c); if kd != 0 { r.box_kind(y, m^.w - 1 - x, z, y + 1, m^.w - x, z + 1, kd); } }
         } } }
         return r;
     }
@@ -1039,5 +1136,221 @@ struct Land {
             }
         } }
         return m;
+    }
+}
+
+// ---- 0.5.0 (step C1): the readers of the 3D formats. A Wavefront .obj (with its .mtl) becomes a Stack: the triangles are drawn into a grid of `res` dots along the longest side.
+// Whole numbers only: a decimal number is read as a fixed point number with 16 bits after the point.
+// the number in s[at..end) as a fixed point number (x 65536): "-1.25", "3", ".5", "1e-3"
+i64 pix_fixed(String s, i64 at, i64 end) {
+    i64 i = at;
+    bool neg = false;
+    if i < end && s[i] == '-' { neg = true; i += 1; } else if i < end && s[i] == '+' { i += 1; }
+    i64 ip = 0;
+    while i < end && s[i] >= '0' && s[i] <= '9' { ip = ip * 10 + (s[i] - '0'); i += 1; }
+    i64 fp = 0;
+    i64 den = 1;
+    if i < end && s[i] == '.' {
+        i += 1;
+        while i < end && s[i] >= '0' && s[i] <= '9' {
+            if den < 1000000000000 { fp = fp * 10 + (s[i] - '0'); den = den * 10; }
+            i += 1;
+        }
+    }
+    i64 v = ip * 65536 + fp * 65536 / den;
+    if i < end && (s[i] == 'e' || s[i] == 'E') {
+        i += 1;
+        bool eneg = false;
+        if i < end && s[i] == '-' { eneg = true; i += 1; } else if i < end && s[i] == '+' { i += 1; }
+        i64 ex = 0;
+        while i < end && s[i] >= '0' && s[i] <= '9' { ex = ex * 10 + (s[i] - '0'); i += 1; }
+        while ex > 0 { if eneg { v = v / 10; } else { v = v * 10; } ex -= 1; }
+    }
+    if neg { v = 0 - v; }
+    return v;
+}
+
+// the words of a line, split on blanks
+String[] pix_words(String line) {
+    String[] w = arr(8);
+    String cur = "";
+    for i in 0..line.len {
+        char c = line[i];
+        if c == ' ' || c == '\t' || c == '\r' { if cur.len > 0 { w.push(cur + ""); cur = ""; } }
+        else { cur.push(c); }
+    }
+    if cur.len > 0 { w.push(cur + ""); }
+    return w;
+}
+
+String pix_str(i64 v) { if v == 0 { return "0"; } String o = ""; i64 a = v; if a < 0 { a = 0 - a; } String r = ""; while a > 0 { r.push((char)(48 + a % 10)); a = a / 10; } if v < 0 { o.push('-'); } for i in 0..r.len { o.push(r[r.len - 1 - i]); } return o; }
+
+// ---- 0.6.0: animation and sprite sheets. A sheet is the frames of an animation in a row (frame i at x = i * cw), every frame of the same size; the manifest says how to cut it.
+struct Sheet {
+    Frame f;
+    i64 cw;
+    i64 ch;
+    i64 n;
+    i64 fps;
+    void free(self) { self.f.free(); }
+    // the manifest (JSON): the program that plays the sheet needs only this and the picture
+    String json(self, String name) {
+        String o = "{\"format\": \"pix2d-sheet/1\", \"image\": \"" + name + "\", \"cell\": [" + pix_str(self.cw) + ", " + pix_str(self.ch) + "], \"frames\": " + pix_str(self.n) + ", \"fps\": " + pix_str(self.fps) + "}\n";
+        return o;
+    }
+}
+
+struct Anim {
+    static Sheet make(i64 cw, i64 ch, i64 n, i64 fps) {
+        Sheet sh;
+        sh.f = Frame::make(cw * n, ch);
+        sh.cw = cw; sh.ch = ch; sh.n = n; sh.fps = fps;
+        return sh;
+    }
+    // frame i of the sheet gets the dots of the sprite (not empty ones), moved down by dy
+    static void put(Sheet^ sh, i64 i, Sprite^ sp, i64 dy) {
+        for y in 0..sp^.f.h {
+            for x in 0..sp^.f.w {
+                i64 c = sp^.f.px[y * sp^.f.w + x];
+                if (c & 255) == 0 { continue; }
+                i64 tx = i * sh^.cw + x;
+                i64 ty = y + dy;
+                if x < sh^.cw && ty >= 0 && ty < sh^.ch { sh^.f.set(tx, ty, c); }
+            }
+        }
+    }
+    // the object turning once round in n frames
+    static Sheet turntable(Stack^ s, i64 n, i64 scale, i64 fps) {
+        Sprite first = Render::stack(s, 0, scale, 100);
+        Sheet sh = Anim::make(first.f.w, first.f.h, n, fps);
+        first.free();
+        for i in 0..n {
+            Sprite sp = Render::stack(s, 360 * i / n, scale, 100);
+            Anim::put(@sh, i, @sp, 0);
+            sp.free();
+        }
+        return sh;
+    }
+    // the object standing still and going up and down by amp dots (a bounce, a sine over the n frames)
+    static Sheet bob(Stack^ s, i64 n, i64 scale, i64 amp, i64 fps) {
+        Sprite base = Render::stack(s, 45, scale, 100);
+        Sheet sh = Anim::make(base.f.w, base.f.h + 2 * amp, n, fps);
+        for i in 0..n {
+            i64 dy = amp - amp * pix_sin(360 * i / n) / 1024;
+            Anim::put(@sh, i, @base, dy);
+        }
+        base.free();
+        return sh;
+    }
+}
+
+struct Obj {
+    // the colour of a material of the .mtl text: Kd r g b (0 to 1) as 0xRRGGBBFF; names and colours go in the two lists
+    static void mtl(String text, String[] names, i64[] cols) {
+        String[] ls = text.split("\n");
+        String cur = "";
+        for i in 0..ls.len {
+            String[] w = pix_words(ls[i] + "");
+            if w.len >= 2 && w[0] == "newmtl" { cur = w[1] + ""; }
+            else if w.len >= 4 && w[0] == "Kd" && cur.len > 0 {
+                i64 r = pix_fixed(w[1], 0, w[1].len) * 255 / 65536;
+                i64 g = pix_fixed(w[2], 0, w[2].len) * 255 / 65536;
+                i64 b = pix_fixed(w[3], 0, w[3].len) * 255 / 65536;
+                if r > 255 { r = 255; } if g > 255 { g = 255; } if b > 255 { b = 255; }
+                names.push(cur + "");
+                cols.push((r << 24) | (g << 16) | (b << 8) | 255);
+            }
+        }
+    }
+
+    // the model: res dots along the longest side; fill: the columns are filled between the lowest and the highest dot of the surface (a solid object)
+    static Result<Stack, Error> to_stack(String obj, String mtl_text, i64 res, bool fill, i64 layer) {
+        if res < 2 || res > 256 { return Result<Stack, Error>::Err(Error::make(ErrorKind::Other, "the resolution is 2 to 256")); }
+        String[] mn = arr(4);
+        i64[] mc = arr(4);
+        if mtl_text.len > 0 { Obj::mtl(mtl_text, mn, mc); }
+        i64[] vx = arr(64); i64[] vy = arr(64); i64[] vz = arr(64);
+        i64[] ta = arr(64); i64[] tb = arr(64); i64[] tc = arr(64); i64[] tm = arr(64);
+        i64 cur_mat = 0 - 1;
+        String[] ls = obj.split("\n");
+        for i in 0..ls.len {
+            String[] w = pix_words(ls[i] + "");
+            if w.len == 0 { continue; }
+            if w[0] == "v" && w.len >= 4 {
+                vx.push(pix_fixed(w[1], 0, w[1].len)); vy.push(pix_fixed(w[2], 0, w[2].len)); vz.push(pix_fixed(w[3], 0, w[3].len));
+            } else if w[0] == "usemtl" && w.len >= 2 {
+                cur_mat = 0 - 1;
+                for q in 0..mn.len { if mn[q] == w[1] { cur_mat = q; } }
+            } else if w[0] == "f" && w.len >= 4 {
+                i64[] idx = arr(8);
+                for q in 1..w.len {
+                    String t = w[q] + "";
+                    i64 slash = t.find("/");
+                    String num = t;
+                    if slash >= 0 { num = t.slice(0, slash) + ""; }
+                    i64 n = num.to_int();
+                    if n < 0 { n = vx.len + n; } else { n = n - 1; }
+                    if n < 0 || n >= vx.len { return Result<Stack, Error>::Err(Error::make(ErrorKind::Other, "a face names a vertex that is not there")); }
+                    idx.push(n);
+                }
+                for q in 1..(idx.len - 1) { ta.push(idx[0]); tb.push(idx[q]); tc.push(idx[q + 1]); tm.push(cur_mat); }
+            }
+        }
+        if vx.len == 0 || ta.len == 0 { return Result<Stack, Error>::Err(Error::make(ErrorKind::Other, "no triangles in the .obj")); }
+        i64 minx = vx[0]; i64 maxx = vx[0]; i64 miny = vy[0]; i64 maxy = vy[0]; i64 minz = vz[0]; i64 maxz = vz[0];
+        for i in 1..vx.len {
+            if vx[i] < minx { minx = vx[i]; } if vx[i] > maxx { maxx = vx[i]; }
+            if vy[i] < miny { miny = vy[i]; } if vy[i] > maxy { maxy = vy[i]; }
+            if vz[i] < minz { minz = vz[i]; } if vz[i] > maxz { maxz = vz[i]; }
+        }
+        i64 ext = maxx - minx;
+        if maxy - miny > ext { ext = maxy - miny; }
+        if maxz - minz > ext { ext = maxz - minz; }
+        if ext <= 0 { return Result<Stack, Error>::Err(Error::make(ErrorKind::Other, "the model has no size")); }
+        // the grid: x goes right, the depth of the .obj (z) goes to the front, the height (y) goes up; one dot is ext / (res - 1)
+        i64 gw = (maxx - minx) * (res - 1) / ext + 1;
+        i64 gh = (maxz - minz) * (res - 1) / ext + 1;
+        i64 gn = (maxy - miny) * (res - 1) / ext + 1;
+        Model m = Model::make(gw, gh, gn);
+        for t in 0..ta.len {
+            // the three corners in grid units (x 65536)
+            i64 ax = (vx[ta[t]] - minx) * (res - 1) * 65536 / ext; i64 ay = (vz[ta[t]] - minz) * (res - 1) * 65536 / ext; i64 az = (vy[ta[t]] - miny) * (res - 1) * 65536 / ext;
+            i64 bx = (vx[tb[t]] - minx) * (res - 1) * 65536 / ext; i64 by = (vz[tb[t]] - minz) * (res - 1) * 65536 / ext; i64 bz = (vy[tb[t]] - miny) * (res - 1) * 65536 / ext;
+            i64 cx = (vx[tc[t]] - minx) * (res - 1) * 65536 / ext; i64 cy = (vz[tc[t]] - minz) * (res - 1) * 65536 / ext; i64 cz = (vy[tc[t]] - miny) * (res - 1) * 65536 / ext;
+            i64 el = 0;                                                        // the longest side in dots (x 1): the steps are twice as many
+            i64 d1 = (bx - ax) / 65536; if d1 < 0 { d1 = 0 - d1; } i64 d2 = (by - ay) / 65536; if d2 < 0 { d2 = 0 - d2; } i64 d3 = (bz - az) / 65536; if d3 < 0 { d3 = 0 - d3; }
+            if d1 > el { el = d1; } if d2 > el { el = d2; } if d3 > el { el = d3; }
+            d1 = (cx - ax) / 65536; if d1 < 0 { d1 = 0 - d1; } d2 = (cy - ay) / 65536; if d2 < 0 { d2 = 0 - d2; } d3 = (cz - az) / 65536; if d3 < 0 { d3 = 0 - d3; }
+            if d1 > el { el = d1; } if d2 > el { el = d2; } if d3 > el { el = d3; }
+            d1 = (cx - bx) / 65536; if d1 < 0 { d1 = 0 - d1; } d2 = (cy - by) / 65536; if d2 < 0 { d2 = 0 - d2; } d3 = (cz - bz) / 65536; if d3 < 0 { d3 = 0 - d3; }
+            if d1 > el { el = d1; } if d2 > el { el = d2; } if d3 > el { el = d3; }
+            i64 n = el * 2 + 2;
+            i64 col = 0;
+            if tm[t] >= 0 && tm[t] < mc.len { col = mc[tm[t]]; }
+            for i in 0..(n + 1) {
+                for j in 0..(n + 1 - i) {
+                    i64 px = ax + (bx - ax) * i / n + (cx - ax) * j / n;
+                    i64 py = ay + (by - ay) * i / n + (cy - ay) * j / n;
+                    i64 pz = az + (bz - az) * i / n + (cz - az) * j / n;
+                    i64 gx = (px + 32768) / 65536; i64 gy = (py + 32768) / 65536; i64 gz = (pz + 32768) / 65536;
+                    if col != 0 { m.set(gx, gy, gz, col); }
+                    else {                                                    // no colour in the .mtl: a grey-blue that gets lighter with the height
+                        i64 sh = 110 + gz * 120 / gn;
+                        m.set(gx, gy, gz, (sh << 24) | ((sh + 12) << 16) | ((sh + 30) << 8) | 255);
+                    }
+                }
+            }
+        }
+        if fill {
+            for y in 0..gh { for x in 0..gw {
+                i64 lo = 0 - 1; i64 hi = 0 - 1;
+                for z in 0..gn { if (m.get(x, y, z) & 255) != 0 { if lo < 0 { lo = z; } hi = z; } }
+                if lo >= 0 {
+                    i64 c = m.get(x, y, hi);
+                    for z in lo..hi { if (m.get(x, y, z) & 255) == 0 { m.set(x, y, z, c); } }
+                }
+            } }
+        }
+        return Result<Stack, Error>::Ok(m.to_stack(layer));
     }
 }

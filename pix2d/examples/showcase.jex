@@ -1,0 +1,109 @@
+// examples/showcase.jex: the pictures of the README, made by the engine itself (no other tool): the hero, the comparisons (shading, outline, light, HD-2D), the pipeline
+// from text to a lit sprite, and the gallery of the models. Writes into media/.   J2K_PATH=src:$HOME/Jcmp-libs/libs jexcmp examples/showcase.jex -o showcase && ./showcase
+#import <stdlib>
+#import <deflate>
+#import <png>
+#import <pix2d>
+
+void save(String path, Frame^ f, i64 scale) {
+    Result<i64, Error> w = Fs::write_bytes(path, f^.to_png(scale, 0));
+    if w.is_err() { jerr << "cannot write " << path << "\n"; }
+    jout << path << ": " << (f^.w * scale) << " x " << (f^.h * scale) << "\n";
+}
+
+// a sprite (the origin at the foot) drawn at (x, y) of the picture
+void put(Frame^ pic, Frame sprite_frame, i64 x, i64 y) {
+    Sprite sp;
+    sp.f = sprite_frame;
+    sp.ox = sp.f.w / 2;
+    sp.oy = sp.f.h - 6;
+    sp.draw(pic, x, y);
+}
+
+fnv main() {
+    Model car = Make::car(0x1f5fd0ff);
+    Model tree = Make::tree(1);
+    Model tower = Make::tower();
+    Model land = Land::terrain(44, 44, 28, 11);
+    Result<String, Error> rv = Fs::read_bytes("examples/house.vox");
+    Stack house = Pix2d::from_vox(rv.take()).take();
+
+    // ---- the hero: a landscape with a car, a tree and a tower, HD-2D
+    Frame hero = Frame::make(480, 200);
+    Fx::background(@hero, 0x9cc4e8);
+    put(@hero, Iso::model(@land, 1, 2), 240, 190);
+    put(@hero, Iso::model(@car, 0, 2), 120, 170);
+    put(@hero, Iso::model(@tower, 2, 2), 400, 130);
+    Fx::bloom(@hero, 210, 1, 35);                                    // a little glow and dark corners; the blurred distance (tilt shift) is for the small sprites
+    Fx::vignette(@hero, 30);
+    save("media/hero.png", @hero, 2);
+
+    // ---- the comparisons: the same house, flat, shaded by height, lit, with an outline, with HD-2D (one row of five)
+    Frame cmp = Frame::make(5 * 90, 100);
+    Fx::background(@cmp, 0x3a4a6a);
+    for k in 0..5 {
+        Sprite sp;
+        if k == 0 { sp = Render::stack(@house, 30, 3, 100); }                      // flat
+        else if k == 1 { sp = Render::stack(@house, 30, 3, 55); }                  // shaded by height
+        else if k == 2 { Stack lh = Render::lit(@house, 30, 135); sp = Render::stack(@lh, 30, 3, 100); }      // lit
+        else if k == 3 { Stack lh2 = Render::lit(@house, 30, 135); sp = Render::smooth(@lh2, 30, 3, 70, 3); sp.outline(0x101018ff); }  // lit + smooth + outline
+        else { Stack lh3 = Render::lit(@house, 75, 135); sp = Render::smooth(@lh3, 75, 3, 70, 3); sp.outline(0x101018ff); }
+        Fx::shadow(@cmp, k * 90 + 45, 78, 18, 6, 55);
+        sp.draw(@cmp, k * 90 + 45, 82);
+    }
+    save("media/comparisons/shading_row.png", @cmp, 2);
+    Frame cmp2 = Frame::make(180, 100);
+    Fx::background(@cmp2, 0x3a4a6a);
+    Stack lh4 = Render::lit(@house, 30, 135);
+    Sprite spa = Render::smooth(@lh4, 30, 3, 70, 3);
+    spa.outline(0x101018ff);
+    Fx::shadow(@cmp2, 135, 78, 18, 6, 55);
+    spa.draw(@cmp2, 135, 82);
+    Stack lh5 = Render::lit(@house, 30, 135);
+    Sprite spb = Render::stack(@lh5, 30, 3, 70);
+    Fx::shadow(@cmp2, 45, 78, 18, 6, 55);
+    spb.draw(@cmp2, 45, 82);
+    save("media/comparisons/outline_smooth.png", @cmp2, 3);
+    Frame cmp3 = Frame::make(4 * 90, 100);
+    for k in 0..4 {
+        i64 la = k * 90;
+        Fx::background(@cmp3, 0x3a4a6a);
+        Stack lh6 = Render::lit(@house, 30, la);
+        Sprite sp6 = Render::stack(@lh6, 30, 3, 100);
+        sp6.draw(@cmp3, k * 90 + 45, 82);
+    }
+    save("media/comparisons/light_directions.png", @cmp3, 2);
+
+    // ---- the pipeline: the text, the slices of the stack side by side, the exploded stack, the lit sprite
+    String ascii = Fs::read_text("examples/tree.ascii").take();
+    Stack tr = Pix2d::from_ascii(ascii).take();
+    Frame pipe = Frame::make(tr.n * (tr.w + 1) + 120, 70);
+    pipe.clear(0);
+    Fx::background(@pipe, 0x2a3550);
+    for z in 0..tr.n {
+        for y in 0..tr.h { for x in 0..tr.w {
+            if tr.alpha(z, x, y) != 0 { pipe.set(2 + z * (tr.w + 1) + x, 4 + y, tr.rgba(z, x, y)); }
+        } }
+    }
+    Stack lt = Render::lit(@tr, 30, 135);
+    Sprite spe = Render::smooth(@lt, 30, 3, 70, 3);
+    spe.outline(0x101018ff);
+    spe.draw(@pipe, tr.n * (tr.w + 1) + 56, 58);
+    save("media/pipeline/tree_slices_to_sprite.png", @pipe, 3);
+
+    // ---- the gallery: the models from four sides
+    Frame gal = Frame::make(4 * 110, 3 * 90);
+    Fx::background(@gal, 0x7aa6d6);
+    for k in 0..4 {
+        put(@gal, Iso::model(@car, k, 2), k * 110 + 55, 75);
+        put(@gal, Iso::model(@tree, k, 2), k * 110 + 55, 160);
+        put(@gal, Iso::model(@tower, k, 1), k * 110 + 55, 250);
+    }
+    Fx::hd2d(@gal);
+    save("media/gallery/models.png", @gal, 2);
+    Frame gl = Frame::make(4 * 160, 130);
+    Fx::background(@gl, 0x8fb8e0);
+    for k in 0..4 { put(@gl, Iso::model(@land, k, 1), k * 160 + 80, 126); }
+    Fx::hd2d(@gl);
+    save("media/gallery/land.png", @gl, 2);
+}

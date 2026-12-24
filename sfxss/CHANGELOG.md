@@ -1,6 +1,10 @@
 # Changelog of sfxss
 
 ## Unreleased
+* **Added: `src/sfxfx.j` (sfxfx 0.1.0), effects on a buffer of i16 samples**: `Fxa::gain`, `Fxa::lowpass`, `Fxa::highpass` (one-pole, a = 1..256), `Fxa::echo(buf, n, delay, feedback, mix)`, `Fxa::fade`, `Fxa::peak`, `Fxa::normalize`; whole numbers only, in place, the same result on every machine.
+* **Added: `tests/sfxfx_test.jex`, 23 checks with numbers worked out by hand** (a low pass of a step of 1024 gives 512, 768, 896, 960; the echo of an impulse gives 1000, 500, 250, 125 at the multiples of the delay; the fade ends at 0; clipping at 32767 and -32768; normalize makes the peak 20000 and halves the other): all pass.
+
+## Unreleased
 * **Added (sfxcore 0.4.0): a sine wave** (wave 6: `Sfx::tone(v, 6, freq, vol)`; the table of a quarter wave `sfx_sin`, round(32768 * sin(2 pi i / 256)), the 8 high bits of the phase choose the place), the word `sine` in the `.trk` format (`inst sn: sine vol=80 ...`; the error text of a wrong wave names it), the song `tests/songs/sine_scale.trk`, and the independent Python model computes the table with floating point (`tests/model.py`).
 * **Added: `Sfx::master(pct)`** (the volume of the whole mix, 0 to 400 percent, default 100) and **`Sfx::limiter(on)`** (a soft knee before the clip: a sum beyond +-24576 grows a quarter as fast: 28600 becomes 25582; a very loud sum is still cut at 32767), both in `Sfx::finish`, used by `mix` and `mix_stereo`.
 * **Added: `Sfx::pan(v, p)` and `Sfx::mix_stereo(out, n)`** (left, right, left, right ...: a voice at pan p has the left level (100 - max(p, 0)) percent and the right level (100 + min(p, 0)) percent; call `pan` after `tone`, which resets it).

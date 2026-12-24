@@ -1,6 +1,12 @@
 # Changelog of pix2d
 
 ## Unreleased
+* **Added: `Anim` and `Sheet`** (sprite sheets): `Anim::turntable(Stack^, n, scale, fps)` (the object turning once round in n frames, side by side), `Anim::bob(Stack^, n, scale, amp, fps)` (up and down by amp dots on a sine), `Anim::put`, `Sheet::json(name)` (the manifest `pix2d-sheet/1`: cell, frames, fps), `pix_str(i64)`.
+* **Added: 5 checks** (width = 4 cells, equal dot counts of the frames, the manifest text, the height of a bob, equal counts of a bob): 150 -> 155 checks, all pass.
+
+## Unreleased
+* **Added (C1): the reader of Wavefront `.obj`**: `Obj::to_stack(obj_text, mtl_text, res, fill, layer)` draws the triangles (quads and n-gons are cut into triangles; negative indices; `usemtl` with the `Kd` colour of the `.mtl`, else a grey-blue that gets lighter with the height) into a grid of `res` dots along the longest side (the height of the .obj, y, goes up; z goes to the front); `fill` makes the object solid (the columns are filled between the lowest and the highest dot of the surface). `pix_fixed` reads a decimal number as fixed point (16 bits after the point; `1e-1` works). 10 checks worked out by hand: a cube of 4 x 4 x 4 is 56 dots hollow and 64 filled; 134 in all.
+
 * **Added (M1): `Model`**, a block of dots that you fill with shapes: `Model::make(w, h, n)`, `set`, `get`, `box`, `sphere`, `cylinder(axis, ...)`, `clear_box`, `count`, `to_stack(layer)`; and `Make::car(paint)` (a sports car of 1,136 dots: body, cabin and glass, four wheels with hubs, head and tail lights, a wing), `Make::tree`, `Make::tower`.
 * **Added (M2): `Iso`**, the isometric view: `Iso::model(model, yaw, u)` draws every dot as a small cube with three faces (the top at 100 percent, the left at 72, the right at 50) in the order back to front, `Iso::turn(model, k)` turns a model by quarter turns; the result is a Frame with an empty background (use it with `Sprite`, `Fx::shadow`, `Fx::hd2d`).
 * **Added (M3): `Land::terrain(w, h, n, seed)`**: a landscape from value noise (`pix_noise`, `pix_hash`: whole numbers, the same seed gives the same land): sea, sand, grass, rock and snow by height, a few trees; and the examples `examples/models.jex`, `examples/car.jex`, `examples/land.jex` with pictures in `docs/images/` (made by the engine's own PNG writer).

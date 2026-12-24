@@ -8,7 +8,7 @@ mkdir -p _out
 "$JC" tools/pixscli.jex -o _out/pixscli 2>/dev/null || { echo "pixscli test: the tool does not compile (the engine is looked for in $ENGINE/src: set PIX2D=path)"; exit 1; }
 T=./_out/pixscli
 fail() { echo "pixscli test: $1"; exit 1; }
-[ "$($T --version)" = "pixscli 0.3.0" ] || fail "--version"
+[ "$($T --version)" = "pixscli 0.4.0" ] || fail "--version"
 $T info examples/disc.ascii | grep -q "6 x 6 x 3 (width x height x slices), 60 lit dots of 108" || fail "info line"
 $T help show | grep -q "^USAGE" || fail "help show has a USAGE part"
 $T help show | grep -q "^EXAMPLES" || fail "help show has an EXAMPLES part"
@@ -39,6 +39,21 @@ $T pixelate _out/src.png -o _out/phd.png --size 20 --bits 2 --mode hd --scale 2 
 $T pixelate _out/src.png -o _out/pbad.png --bits 9 2> _out/err.txt; [ $? -eq 2 ] || fail "pixelate --bits 9 is exit 2"
 $T pixelate _out/src.png -o _out/pbad.png --mode 3d 2> _out/err.txt; [ $? -eq 2 ] || fail "pixelate --mode 3d is exit 2"
 $T pixelate nosuchfile.jpg -o _out/x.png 2> _out/err.txt; [ $? -eq 1 ] || fail "pixelate of a missing file is exit 1"
+printf 'v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nv 0 0 1\nv 1 0 1\nv 1 1 1\nv 0 1 1\nf 1 2 3 4\nf 5 6 7 8\nf 1 2 6 5\nf 2 3 7 6\nf 3 4 8 7\nf 4 1 5 8\n' > _out/cube.obj
+$T convert _out/cube.obj -o _out/conv --resolution 6 --fill --sheet 4 --scale 2 > _out/conv.txt || fail "convert of an .obj"
+grep -q "6 x 6 x 6 (216 dots" _out/conv.txt || fail "convert: a filled cube of 6 is 216 dots"
+[ -f _out/conv/cube_slices.png ] && [ -f _out/conv/cube_sheet.png ] && [ -f _out/conv/cube.stack.json ] || fail "convert: the three files"
+python3 -I tests/png_valid.py _out/conv/cube_slices.png 36 6 > /dev/null || fail "convert: the strip is a PNG of 36 x 6"
+$T inspect _out/conv/cube.stack.json > _out/insp.txt || fail "inspect"
+grep -q "voxels   216" _out/insp.txt || fail "inspect: 216 voxels"
+$T convert _out/conv/nosuch.obj -o _out/conv2 2> _out/err.txt; [ $? -eq 1 ] || fail "convert of a missing file is exit 1"
 $T info examples/house.vox | grep -q "10 x 10 x 9" || fail "info of a .vox file"
 $T render examples/disc.ascii 2> _out/err.txt; [ $? -eq 2 ] || fail "render without -o is exit 2"
+$T sheet examples/disc.ascii -o _out/sh.png --frames 6 --fps 12 > _out/sh.txt || fail "sheet of a model"
+grep -q "6 frames of" _out/sh.txt || fail "sheet: the report names the frames"
+grep -q '"frames": 6, "fps": 12' _out/sh.sheet.json || fail "sheet: the manifest has the frames and the speed"
+python3 -I tests/png_valid.py _out/sh.png 252 51 > /dev/null || fail "sheet: 6 cells of 42 make a PNG of 252 x 51"
+$T sheet examples/disc.ascii -o _out/shb.png --frames 4 --bob 3 > /dev/null || fail "sheet --bob"
+python3 -I tests/png_valid.py _out/shb.png 168 57 > /dev/null || fail "sheet --bob: 4 cells of 42 x 57 (51 and twice 3)"
+$T sheet examples/disc.ascii -o _out/shx.png --frames 99 2> _out/err.txt; [ $? -eq 2 ] || fail "sheet with 99 frames is exit 2"
 echo "pixscli test: ok"

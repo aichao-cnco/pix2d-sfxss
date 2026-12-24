@@ -1,0 +1,37 @@
+// examples/bench.jex: how long the engine takes (the best of 5 runs, in milliseconds on this machine; the machine says what it is: read the number as an order of size)
+#import <stdlib>
+#import <deflate>
+#import <png>
+#import <pix2d>
+
+i64 best(i64 a, i64 b) { if b < a { return b; } return a; }
+
+fnv main() {
+    Model car = Make::car(0x1f5fd0ff);
+    Model land = Land::terrain(44, 44, 28, 11);
+    Result<String, Error> rv = Fs::read_bytes("examples/house.vox");
+    Stack house = Pix2d::from_vox(rv.take()).take();
+    i64 t_iso = 1 << 60; i64 t_land = 1 << 60; i64 t_smooth = 1 << 60; i64 t_lit = 1 << 60; i64 t_png = 1 << 60; i64 t_hd = 1 << 60;
+    for run in 0..5 {
+        i64 t0 = Time::mono_ns();
+        Frame fi = Iso::model(@car, 0, 2);
+        i64 t1 = Time::mono_ns();
+        Frame fl = Iso::model(@land, 0, 2);
+        i64 t2 = Time::mono_ns();
+        Sprite sp = Render::smooth(@house, 30, 3, 70, 3);
+        i64 t3 = Time::mono_ns();
+        Stack ls = Render::lit(@house, 30, 135);
+        i64 t4 = Time::mono_ns();
+        String png = fl.to_png(2, 0);
+        i64 t5 = Time::mono_ns();
+        Fx::hd2d(@fl);
+        i64 t6 = Time::mono_ns();
+        t_iso = best(t_iso, t1 - t0); t_land = best(t_land, t2 - t1); t_smooth = best(t_smooth, t3 - t2); t_lit = best(t_lit, t4 - t3); t_png = best(t_png, t5 - t4); t_hd = best(t_hd, t6 - t5);
+    }
+    jout << "Iso::model car (1136 dots, " << "unit 2)      " << (t_iso / 1000) << " us\n";
+    jout << "Iso::model land (44 x 44 x 28)           " << (t_land / 1000) << " us\n";
+    jout << "Render::smooth house (sub 3)             " << (t_smooth / 1000) << " us\n";
+    jout << "Render::lit house                        " << (t_lit / 1000) << " us\n";
+    jout << "Frame::to_png land (x2, own PNG writer)  " << (t_png / 1000) << " us\n";
+    jout << "Fx::hd2d on that picture                 " << (t_hd / 1000) << " us\n";
+}
