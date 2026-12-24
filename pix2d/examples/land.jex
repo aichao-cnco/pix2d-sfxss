@@ -1,0 +1,24 @@
+// examples/land.jex: a landscape made in code (Land::terrain), drawn isometric (Iso::model) from four sides, HD-2D; writes docs/images/land.png
+#import <stdlib>
+#import <deflate>
+#import <png>
+#import <pix2d>
+
+fnv main() {
+    Model land = Land::terrain(40, 40, 26, 7);
+    Frame pic = Frame::make(2 * 330, 2 * 200);
+    Fx::background(@pic, 0x8fb8e0);
+    for k in 0..4 {
+        Frame a = Iso::model(@land, k, 2);
+        Sprite sp;
+        sp.f = a;
+        i64 cx = (k % 2) * 330 + 165;
+        i64 cy = (k / 2) * 200 + 188;
+        sp.ox = sp.f.w / 2;
+        sp.oy = sp.f.h;
+        sp.draw(@pic, cx, cy);
+    }
+    Fx::hd2d(@pic);
+    Result<i64, Error> w = Fs::write_bytes("docs/images/land.png", pic.to_png(1, 0));
+    jout << "docs/images/land.png: " << pic.w << " x " << pic.h << " pixels, " << land.count() << " dots\n";
+}

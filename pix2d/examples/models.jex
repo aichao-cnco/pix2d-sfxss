@@ -1,0 +1,38 @@
+// examples/models.jex: the models made in code (Make::car, Make::tree, Make::tower), lit, turned to four sides; writes docs/images/models.png (the engine's own PNG writer).
+//   J2K_PATH=src:$HOME/Jcmp-libs/libs jexcmp examples/models.jex -o models && ./models
+#import <stdlib>
+#import <deflate>
+#import <png>
+#import <pix2d>
+
+fnv main() {
+    Frame pic = Frame::make(4 * 96, 3 * 96);
+    Fx::background(@pic, 0x6f9ed0);
+    Model car = Make::car(0x1f5fd0ff);
+    Model tree = Make::tree(1);
+    Model tower = Make::tower();
+    Stack sc = car.to_stack(1);
+    Stack st = tree.to_stack(1);
+    Stack sw = tower.to_stack(1);
+    for k in 0..4 {
+        i64 ang = k * 90 + 35;
+        Stack lc = Render::lit(@sc, ang, 120);
+        Sprite a = Render::smooth(@lc, ang, 2, 78, 3);
+        a.outline(0x101018ff);
+        Fx::shadow(@pic, k * 96 + 48, 64, 22, 8, 55);
+        a.draw(@pic, k * 96 + 48, 70);
+        Stack lt = Render::lit(@st, ang, 120);
+        Sprite b = Render::smooth(@lt, ang, 2, 80, 3);
+        b.outline(0x101018ff);
+        Fx::shadow(@pic, k * 96 + 48, 160, 16, 6, 50);
+        b.draw(@pic, k * 96 + 48, 166);
+        Stack lw = Render::lit(@sw, ang, 120);
+        Sprite c = Render::smooth(@lw, ang, 2, 80, 3);
+        c.outline(0x101018ff);
+        Fx::shadow(@pic, k * 96 + 48, 254, 14, 5, 50);
+        c.draw(@pic, k * 96 + 48, 262);
+    }
+    Fx::hd2d(@pic);
+    Result<i64, Error> w = Fs::write_bytes("docs/images/models.png", pic.to_png(2, 0));
+    jout << "docs/images/models.png: " << (pic.w * 2) << " x " << (pic.h * 2) << " pixels, car " << car.count() << " dots, tree " << tree.count() << ", tower " << tower.count() << "\n";
+}

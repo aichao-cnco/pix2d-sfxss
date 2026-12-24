@@ -134,5 +134,150 @@ fnv main() {
     check_text("to_ascii: white, black, grey; empty is a blank; grey is 128 of 255 so the 5th character, red is 30 percent so the 3rd", ft.to_ascii(" .:-=+*#%@"), "@ =\n : \n");
     check_text("to_ascii with a two letter ramp", ft.to_ascii(".#"), "#..\n . \n");
     check_text("to_ansi: a coloured dot is two blanks on a background", ft.to_ansi(), "\x1b[48;2;255;255;255m  \x1b[0m\x1b[48;2;0;0;0m  \x1b[0m\x1b[48;2;128;128;128m  \x1b[0m\n  \x1b[48;2;255;0;0m  \x1b[0m  \n");
+
+    // smooth (the same picture seen with 3 x 3 samples a dot): equal to stack() at the four right angles, and no fewer dots at 45 degrees
+    for ang in 0..4 {
+        Sprite n1 = Render::stack(@s3, ang * 90, 1, 100);
+        Sprite n2 = Render::smooth(@s3, ang * 90, 1, 100, 3);
+        check_text("smooth equals stack at " + stg(ang * 90) + " degrees", n2.f.to_text(), n1.f.to_text());
+    }
+    Sprite sm45 = Render::smooth(@s3, 45, 1, 100, 3);
+    i64 lit45 = 0;
+    i64 litn = 0;
+    for yy in 0..a45.f.h { for xx in 0..a45.f.w { if (a45.f.get(xx, yy) & 255) != 0 { litn += 1; } if (sm45.f.get(xx, yy) & 255) != 0 { lit45 += 1; } } }
+    check_int("smooth at 45 degrees keeps the area: 9 dots (stack() gives 13 there: its nearest dot grows the diamond)", lit45, 9);
+    check_int("stack() at 45 degrees has 13 dots", litn, 13);
+
+    // the PNG writer: a 3 x 2 picture; the file is checked byte by byte against Python's zlib / struct (tests/png_check.py) : here the signature, the sizes and the CRC of IHDR (worked out by hand)
+    Frame fp = Frame::make(3, 2);
+    fp.clear(0);
+    fp.set(0, 0, 0xff0000ff);
+    fp.set(2, 1, 0x0000ffff);
+    String png = fp.to_png(1, 0x102030);
+    check_int("png: the signature, byte 1", png[1] & 255, 80);
+    check_int("png: the width", ((png[16] & 255) << 24) | ((png[17] & 255) << 16) | ((png[18] & 255) << 8) | (png[19] & 255), 3);
+    check_int("png: the height", ((png[20] & 255) << 24) | ((png[21] & 255) << 16) | ((png[22] & 255) << 8) | (png[23] & 255), 2);
+    check_int("png: the CRC-32 of IHDR (worked out with Python's zlib.crc32)", ((png[29] & 255) << 24) | ((png[30] & 255) << 16) | ((png[31] & 255) << 8) | (png[32] & 255), 303493453);
+    check_int("png: the CRC-32 of the text 123456789", pix_crc("123456789"), 3421780262);
+    Fs::write_bytes("_out/pix2d_check.png", png);
+
+    // a MagicaVoxel file made by Python's struct (2 x 2 x 2: red at (0,0,0), blue at (1,1,0), red at (0,0,1); the palette has red and blue)
+    Result<Stack, Error> rv = Pix2d::from_vox(unhex("564f5820960000004d41494e000000004004000053495a450c0000000000000002000000020000000200000058595a49100000000000000003000000000000010101000200000101524742410004000000000000ff0000ff0000ffff0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"));
+    check_true("the .vox file is read", rv.is_ok());
+    Stack sv = rv.take();
+    check_int("vox w", sv.w, 2);
+    check_int("vox h", sv.h, 2);
+    check_int("vox n", sv.n, 2);
+    check_int("vox: the voxel (0,0,0) is the dot (0, 1) of the slice 0 (y turned over)", sv.rgba(0, 0, 1), 0xff0000ff);
+    check_int("vox: the voxel (1,1,0) is the dot (1, 0) of the slice 0", sv.rgba(0, 1, 0), 0x0000ffff);
+    check_int("vox: the voxel (0,0,1) is the dot (0, 1) of the slice 1", sv.rgba(1, 0, 1), 0xff0000ff);
+    check_int("vox: an empty place is empty", sv.alpha(0, 0, 0), 0);
+    check_int("vox: an empty place in the second slice", sv.alpha(1, 1, 0), 0);
+    Result<Stack, Error> rv2 = Pix2d::from_vox("not a vox file at all, only text");
+    check_true("a text that is not a .vox is an error", rv2.is_err());
+    Result<Stack, Error> rv3 = Pix2d::from_vox(unhex("564f5820960000004d41494e0000000000000000"));
+    check_true("a .vox file without SIZE and XYZI is an error", rv3.is_err());
+
+    // ---- HD-2D effects (Fx), all worked out by hand
+    Frame fb = Frame::make(5, 1);
+    fb.clear(0x000000ff);
+    fb.set(2, 0, 0xffffffff);
+    Fx::blur(@fb, 1);
+    check_int("blur: the white dot spreads 255 / 3 = 85 to both sides", fb.get(1, 0), 0x555555ff);
+    check_int("blur: the middle is 85 too", fb.get(2, 0), 0x555555ff);
+    check_int("blur: two dots away stays black", fb.get(0, 0), 0x000000ff);
+    check_int("blur: the other end stays black", fb.get(4, 0), 0x000000ff);
+    Frame fs = Frame::make(1, 1);
+    fs.clear(0x808080ff);
+    Fx::scale(@fs, 50);
+    check_int("scale: 0x80 * 50 / 100 = 0x40", fs.get(0, 0), 0x404040ff);
+    Frame fv = Frame::make(3, 3);
+    fv.clear(0xffffffff);
+    Fx::vignette(@fv, 40);
+    check_int("vignette: the middle is not changed", fv.get(1, 1), 0xffffffff);
+    check_int("vignette: a corner is 60 percent: 255 * 60 / 100 = 153", fv.get(0, 0), 0x999999ff);
+    check_int("vignette: the middle of an edge is 80 percent: 204", fv.get(1, 0), 0xccccccff);
+    Frame fl = Frame::make(5, 5);
+    fl.clear(0x000000ff);
+    Fx::light(@fl, 2, 2, 2, 0xffffff, 100);
+    check_int("light: full in the middle", fl.get(2, 2), 0xffffffff);
+    check_int("light: half one dot away: 255 * 50 / 100 = 127", fl.get(3, 2), 0x7f7f7fff);
+    check_int("light: nothing at the radius", fl.get(4, 2), 0x000000ff);
+    check_int("light: nothing on the diagonal (the distance rounds up to 2)", fl.get(3, 3), 0x000000ff);
+    Frame fg = Frame::make(5, 1);
+    fg.clear(0x000000ff);
+    fg.set(2, 0, 0xffffffff);
+    Fx::bloom(@fg, 200, 1, 100);
+    check_int("bloom: the bright dot stays white (255 + 85 is cut at 255)", fg.get(2, 0), 0xffffffff);
+    check_int("bloom: the glow of 85 reaches the next dot", fg.get(1, 0), 0x555555ff);
+    check_int("bloom: and not the third one", fg.get(0, 0), 0x000000ff);
+    Frame ft2 = Frame::make(1, 5);
+    ft2.clear(0x000000ff);
+    ft2.set(0, 2, 0xffffffff);
+    Fx::tilt_shift(@ft2, 0, 0, 4, 1);
+    check_int("tilt shift: the focus row is sharp", ft2.get(0, 0), 0x000000ff);
+    check_int("tilt shift: row 1 gets 25 percent of the blur: 85 * 25 / 100 = 21", ft2.get(0, 1), 0x151515ff);
+    check_int("tilt shift: row 2: (255 * 50 + 85 * 50) / 100 = 170", ft2.get(0, 2), 0xaaaaaaff);
+    check_int("tilt shift: row 3: 85 * 75 / 100 = 63", ft2.get(0, 3), 0x3f3f3fff);
+    Frame fh = Frame::make(5, 5);
+    fh.clear(0xffffffff);
+    Fx::shadow(@fh, 2, 2, 2, 2, 50);
+    check_int("shadow: the middle is darkened to 50 percent: 127", fh.get(2, 2), 0x7f7f7fff);
+    check_int("shadow: one dot away 63 percent: 160", fh.get(3, 2), 0xa0a0a0ff);
+    check_int("shadow: nothing on the edge of the ellipse", fh.get(4, 2), 0xffffffff);
+    Frame fo = Frame::make(2, 1);
+    fo.clear(0);
+    fo.set(0, 0, 0x102030ff);
+    Fx::background(@fo, 0x405060);
+    check_int("background: an empty dot gets the colour and becomes opaque", fo.get(1, 0), 0x405060ff);
+    check_int("background: a dot that is there stays", fo.get(0, 0), 0x102030ff);
+    // ---- H1 lighting (Render::lit), worked out by hand: a 3 x 1 stack of 2 slices: the bottom row red (200, 0, 0), the top slice only the middle dot
+    Stack lt;
+    lt.w = 3; lt.h = 1; lt.n = 2; lt.layer = 1;
+    lt.px = "";
+    for z in 0..2 { for x in 0..3 {
+        bool there = z == 0 || x == 1;
+        if there { lt.px.push((char)200); lt.px.push((char)0); lt.px.push((char)0); lt.px.push((char)255); }
+        else { lt.px.push((char)0); lt.px.push((char)0); lt.px.push((char)0); lt.px.push((char)0); }
+    } }
+    Stack l1 = Render::lit(@lt, 0, 0);
+    check_int("lit: a dot with nothing above is lit from above (100): the corner dot", l1.red(0, 0, 0), 200);
+    check_int("lit: the middle dot of the top slice is lit from above", l1.red(1, 1, 0), 200);
+    check_int("lit: the middle dot of the bottom slice under the top one: faces back and front, light from the right: 55 percent of 200 = 110", l1.red(0, 1, 0), 110);
+    Stack l2 = Render::lit(@lt, 0, 90);
+    check_int("lit: light from the front: the front face is full: 200", l2.red(0, 1, 0), 200);
+    Stack l3 = Render::lit(@lt, 90, 0);
+    check_int("lit: the stack turned 90 degrees, light from the right: the back face now looks right: 200", l3.red(0, 1, 0), 200);
+    check_int("lit: an empty dot stays empty (alpha 0)", l1.alpha(1, 0, 0), 0);
+    // ---- M1 / M2: the models made in code and the isometric view, worked out by hand
+    Model mm = Model::make(4, 3, 2);
+    mm.box(0, 0, 0, 2, 2, 1, 0xff0000ff);
+    check_int("model: a box of 2 x 2 x 1 has 4 dots", mm.count(), 4);
+    mm.sphere(2, 1, 1, 1, 0x00ff00ff);
+    check_int("model: the dot in the middle of the ball is set", mm.get(2, 1, 1), 0x00ff00ff);
+    check_int("model: a dot outside is empty (and a dot outside the block gives 0)", mm.get(0, 2, 1) + mm.get(9, 9, 9), 0);
+    Model cy = Model::make(5, 5, 3);
+    cy.cylinder(2, 2, 2, 0, 1, 0, 3, 0x0000ffff);
+    check_int("model: a pole of radius 1 along z is 5 dots a slice (the plus of the circle): 15", cy.count(), 15);
+    Model one = Model::make(1, 1, 1);
+    one.set(0, 0, 0, 0xc86432ff);
+    Frame iso1 = Iso::model(@one, 0, 1);
+    check_int("iso: a cube of unit 1 is 4 dots wide and 4 high on the picture (+ 2 dots of margin)", iso1.w * 100 + iso1.h, 600 * 1 + 6);
+    i64 lit_dots = 0;
+    for yy in 0..iso1.h { for xx in 0..iso1.w { if (iso1.get(xx, yy) & 255) != 0 { lit_dots += 1; } } }
+    check_int("iso: the three faces of a cube of unit 1: the top 4 x 2 = 8, the left 2 x 2 = 4, the right 2 x 2 = 4, minus the 2 dots where a side face starts under the top: 14 dots", lit_dots, 14);
+    Model tw = Model::make(2, 1, 1);
+    tw.box(0, 0, 0, 2, 1, 1, 0x808080ff);
+    Model tw1 = Iso::turn(@tw, 1);
+    check_int("turn: a quarter turn swaps the width and the depth (2 x 1 becomes 1 x 2)", tw1.w * 10 + tw1.h, 12);
+    Model car = Make::car(0x1f5fd0ff);
+    check_int("make: the car is made of 1136 dots (the count is fixed by the shapes)", car.count(), 1136);
+    Model land = Land::terrain(24, 24, 20, 3);
+    Model land2 = Land::terrain(24, 24, 20, 3);
+    check_int("land: the same seed gives the same landscape (the count of dots)", land.count() - land2.count(), 0);
+    i64 ld = 0;
+    if land.count() > 24 * 24 * 2 && land.count() < 24 * 24 * 20 { ld = 1; }
+    check_int("land: a landscape is not empty and not full", ld, 1);
+    check_int("noise: the same place gives the same value", pix_noise(13, 7, 8, 5) - pix_noise(13, 7, 8, 5), 0);
     if n_bad == 0 { jout << "PASS " << n_run << "/" << n_run << "\n"; } else { jout << n_bad << " of " << n_run << " failed\n"; }
 }

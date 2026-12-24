@@ -1,3 +1,4 @@
+import math
 """An independent model of the voices of sfxcore, written from the rules in the header of src/sfxcore.j (not from the Jex code): the tests compare the Jex program with it. Integers only; division truncates toward zero as in Jex."""
 M32 = 0xFFFFFFFF
 def tdiv(a, b):
@@ -38,6 +39,12 @@ class Voice:
             t = x * 2 - 32768 if x < 32768 else (65535 - x) * 2 - 32768
             w = tdiv(t * s, 32768)
         elif self.wave == 4: w = tdiv((x - 32768) * s, 32768)
+        elif self.wave == 6:
+            x8 = (self.phase >> 24) & 255
+            q, i = x8 >> 6, x8 & 63
+            tab = lambda k: int(math.floor(32768 * math.sin(2 * math.pi * k / 256) + 0.5))
+            t = tab(i) if q == 0 else tab(64 - i) if q == 1 else -tab(i) if q == 2 else -tab(64 - i)
+            w = tdiv(t * s, 32768)
         else:
             q = self.noise; q ^= (q << 13) & M32; q ^= q >> 17; q ^= (q << 5) & M32; self.noise = q
             w = tdiv((((q >> 8) & 0xFFFF) - 32768) * s, 32768)

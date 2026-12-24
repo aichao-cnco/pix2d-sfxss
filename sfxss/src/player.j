@@ -1,4 +1,4 @@
-// player 0.1.0 -- the sequencer core of sfxss: a song as a table of note events on rows; it plays them on the voices of sfxcore (channel n is voice n), row by row, at a tempo.   #import "player"   (license: MIT)
+// player 0.1.0 -- the sequencer core of sfxss: a song as a table of note events on rows; it plays them on the voices of sfxcore (channel n is voice n), row by row, at a tempo.   #import "player"   (license: to be chosen)
 //   Player::reset();                                       // an empty song (fixed tables: 16 instruments, 4096 events, 8 channels)
 //   Player::inst(0, 1, 80, 2, 40, 60, 60);                 // instrument 0: wave 1 square (3 triangle, 4 saw, 5 noise), volume 80, envelope attack 2 ms, decay 40 ms, sustain 60 %, release 60 ms
 //   Player::note_on(row, channel, milli_hz, inst, vol);    // a note on a row (rows must be given in order); vol 0 takes the volume of the instrument; 440000 is A4

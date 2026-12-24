@@ -1,4 +1,4 @@
-// sfxcore 0.3.0 -- the core of the sound engine sfxss: a mixer with 8 voices (square, triangle, saw, noise, pcm) with envelopes, pitch sweeps and sound-effect recipes; it computes mono 16-bit samples into a buffer you give it.   #import "sfxcore"   (license: MIT)
+// sfxcore 0.4.0 -- the core of the sound engine sfxss: a mixer with 8 voices (square, triangle, saw, noise, pcm) with envelopes, pitch sweeps and sound-effect recipes; it computes mono 16-bit samples into a buffer you give it.   #import "sfxcore"   (license: to be chosen)
 //   Sfx::init(8000);                                  // the sample rate in Hz; all voices stop
 //   Sfx::square(0, 1000, 100);                        // voice 0: a square wave of 1000 Hz at volume 100 (0 to 100: 100 is a level of +-20000)
 //   Sfx::pcm(1, data, n, 65536, 100, false);          // voice 1: n samples of i16 at `data`; step 65536 = normal speed (32768 half, 131072 double); volume 0 to 100; true: play again from the start at the end
@@ -6,6 +6,7 @@
 //   Sfx::stop(0);   Sfx::active(0);   Sfx::voices();  // stop one voice; is it on; how many are on
 //   Sfx::hash(out, 256);                              // FNV-1a 32 bit of the samples (each as two bytes, low byte first): a golden number for a test
 //   Sfx::wav_info(bytes, n, info);                    // reads the header of a WAV file in memory: info[0] first sample at (byte), info[1] samples, info[2] rate, info[3] channels; false when it is not 16-bit PCM
+//   Sfx::tone(v, 6, 440, 80);                         // a sine wave (wave 6); Sfx::master(80) the volume of the whole mix; Sfx::limiter(1) a soft knee; Sfx::pan(v, -50) then Sfx::mix_stereo(out, n): left and right
 //   Sfx::tone(v, 3, 440, 80);                         // any wave: 1 square, 3 triangle, 4 saw, 5 noise (the frequency of noise is ignored); the volume is 0 to 100
 //   Sfx::tone_milli(v, 1, 440000, 80);                // the same with the frequency in thousandths of a Hz
 //   Sfx::env(v, atk, dec, sus, rel);                  // an ADSR envelope in samples (Sfx::ms(rate-independent) = n * rate / 1000): attack 0 to full, decay to sus (0 to 100), sustain until the gate is closed, release to 0
@@ -36,15 +37,22 @@ i64 v_t[8];                // samples spent in the stage
 i64 v_level[8];            // the last level, 0 .. 65536
 i64 v_from[8];             // the level at which the release began
 i64 v_hold[8];             // samples of gate left before the release; -1: none
+i64 v_pan[8];              // -100 (left) .. 100 (right); 0 the middle
+i64 sfx_sin[65];           // a quarter of a sine wave in 256 steps: round(32768 * sin(2 pi i / 256)), i = 0 .. 64
+i64 sfx_master;            // the volume of the whole mix, percent (default 100)
+i64 sfx_limit;             // 1: a soft knee before the clip (see limiter)
 
 struct Sfx {
     static void init(i64 rate) {
         sfx_rate = rate;
+        sfx_master = 100;
+        sfx_limit = 0;
+        sfx_sin[0] = 0; sfx_sin[1] = 804; sfx_sin[2] = 1608; sfx_sin[3] = 2411; sfx_sin[4] = 3212; sfx_sin[5] = 4011; sfx_sin[6] = 4808; sfx_sin[7] = 5602; sfx_sin[8] = 6393; sfx_sin[9] = 7180; sfx_sin[10] = 7962; sfx_sin[11] = 8740; sfx_sin[12] = 9512; sfx_sin[13] = 10279; sfx_sin[14] = 11039; sfx_sin[15] = 11793; sfx_sin[16] = 12540; sfx_sin[17] = 13279; sfx_sin[18] = 14010; sfx_sin[19] = 14733; sfx_sin[20] = 15447; sfx_sin[21] = 16151; sfx_sin[22] = 16846; sfx_sin[23] = 17531; sfx_sin[24] = 18205; sfx_sin[25] = 18868; sfx_sin[26] = 19520; sfx_sin[27] = 20160; sfx_sin[28] = 20788; sfx_sin[29] = 21403; sfx_sin[30] = 22006; sfx_sin[31] = 22595; sfx_sin[32] = 23170; sfx_sin[33] = 23732; sfx_sin[34] = 24279; sfx_sin[35] = 24812; sfx_sin[36] = 25330; sfx_sin[37] = 25833; sfx_sin[38] = 26320; sfx_sin[39] = 26791; sfx_sin[40] = 27246; sfx_sin[41] = 27684; sfx_sin[42] = 28106; sfx_sin[43] = 28511; sfx_sin[44] = 28899; sfx_sin[45] = 29269; sfx_sin[46] = 29622; sfx_sin[47] = 29957; sfx_sin[48] = 30274; sfx_sin[49] = 30572; sfx_sin[50] = 30853; sfx_sin[51] = 31114; sfx_sin[52] = 31357; sfx_sin[53] = 31581; sfx_sin[54] = 31786; sfx_sin[55] = 31972; sfx_sin[56] = 32138; sfx_sin[57] = 32286; sfx_sin[58] = 32413; sfx_sin[59] = 32522; sfx_sin[60] = 32610; sfx_sin[61] = 32679; sfx_sin[62] = 32729; sfx_sin[63] = 32758; sfx_sin[64] = 32768;
         for i in 0..8 { Sfx::clear(i); }
     }
     static void clear(i64 i) {
         v_kind[i] = 0; v_phase[i] = 0; v_step[i] = 0; v_vol[i] = 0; v_data[i] = 0; v_len[i] = 0; v_loop[i] = 0;
-        v_sweep[i] = 0; v_noise[i] = 2463534242; v_envon[i] = 0; v_atk[i] = 0; v_dec[i] = 0; v_sus[i] = 65536; v_rel[i] = 0; v_stage[i] = 0; v_t[i] = 0; v_level[i] = 0; v_from[i] = 0; v_hold[i] = 0 - 1;
+        v_sweep[i] = 0; v_noise[i] = 2463534242; v_envon[i] = 0; v_atk[i] = 0; v_dec[i] = 0; v_sus[i] = 65536; v_rel[i] = 0; v_stage[i] = 0; v_t[i] = 0; v_level[i] = 0; v_from[i] = 0; v_hold[i] = 0 - 1; v_pan[i] = 0;
     }
     static i64 ms(i64 n) { return n * sfx_rate / 1000; }
     static i64 clamp_vol(i64 v) { if v < 0 { return 0; } if v > 100 { return 100; } return v; }
@@ -53,14 +61,14 @@ struct Sfx {
     // a synthesized voice: wave 1 square, 3 triangle, 4 saw, 5 noise; it starts from the beginning (no envelope until you call env)
     static void tone(i64 v, i64 wave, i64 freq, i64 vol) {
         if v < 0 || v >= 8 || sfx_rate < 1 { return; }
-        if wave != 1 && wave != 3 && wave != 4 && wave != 5 { return; }
+        if wave != 1 && wave != 3 && wave != 4 && wave != 5 && wave != 6 { return; }
         Sfx::clear(v);
         v_kind[v] = wave; v_step[v] = (freq << 32) / sfx_rate; v_vol[v] = Sfx::clamp_vol(vol);
     }
     // the same with the frequency in thousandths of a Hz (a note of the tracker: A4 is 440000)
     static void tone_milli(i64 v, i64 wave, i64 milli_hz, i64 vol) {
         if v < 0 || v >= 8 || sfx_rate < 1 { return; }
-        if wave != 1 && wave != 3 && wave != 4 && wave != 5 { return; }
+        if wave != 1 && wave != 3 && wave != 4 && wave != 5 && wave != 6 { return; }
         Sfx::clear(v);
         v_kind[v] = wave; v_step[v] = (milli_hz << 32) / (sfx_rate * 1000); v_vol[v] = Sfx::clamp_vol(vol);
     }
@@ -134,6 +142,17 @@ struct Sfx {
             if k == 1 { if ((v_phase[v] >> 31) & 1) == 1 { w = 0 - s; } else { w = s; } }
             if k == 3 { i64 t = x * 2 - 32768; if x >= 32768 { t = (65535 - x) * 2 - 32768; } w = t * s / 32768; }
             if k == 4 { w = (x - 32768) * s / 32768; }
+            if k == 6 {                                                    // sine: the 8 high bits of the phase pick a place in the quarter-wave table
+                i64 x8 = (v_phase[v] >> 24) & 255;
+                i64 qd = x8 >> 6;
+                i64 ix = x8 & 63;
+                i64 t = 0;
+                if qd == 0 { t = sfx_sin[ix]; }
+                if qd == 1 { t = sfx_sin[64 - ix]; }
+                if qd == 2 { t = 0 - sfx_sin[ix]; }
+                if qd == 3 { t = 0 - sfx_sin[64 - ix]; }
+                w = t * s / 32768;
+            }
             if k == 5 {
                 i64 q = v_noise[v];
                 q = q xor ((q << 13) & 4294967295);
@@ -154,13 +173,49 @@ struct Sfx {
         if v_hold[v] > 0 { v_hold[v] -= 1; }
         return w;
     }
+    // the volume of the whole mix in percent (default 100; 200 is twice as loud, the result is still clipped)
+    static void master(i64 pct) { if pct < 0 { pct = 0; } if pct > 400 { pct = 400; } sfx_master = pct; }
+    // 1: a soft knee before the clip: a sum beyond +-24576 grows a quarter as fast (28672 becomes 25600) so that a loud mix is not cut flat; 0 (default): only the clip
+    static void limiter(i64 on) { sfx_limit = on; }
+    // -100 (all to the left) .. 100 (all to the right); 0 the middle (both sides at full level); used by mix_stereo, mix ignores it. Call it after tone / pcm (they reset it)
+    static void pan(i64 v, i64 p) { if v < 0 || v >= 8 { return; } if p < 0 - 100 { p = 0 - 100; } if p > 100 { p = 100; } v_pan[v] = p; }
+    // the master volume, the soft knee and the clip of one summed sample
+    static i64 finish(i64 sum) {
+        sum = sum * sfx_master / 100;
+        if sfx_limit == 1 {
+            if sum > 24576 { sum = 24576 + (sum - 24576) / 4; }
+            if sum < 0 - 24576 { sum = 0 - 24576 - ((0 - 24576 - sum) / 4); }
+        }
+        if sum > 32767 { sum = 32767; }
+        if sum < 0 - 32768 { sum = 0 - 32768; }
+        return sum;
+    }
+    // n frames of two samples (left, right, left, right ...): 2 * n samples are written; a voice at pan p has the left level (100 - max(p, 0)) percent and the right level (100 + min(p, 0)) percent
+    static void mix_stereo(i16^ out, i64 n) {
+        for i in 0..n {
+            i64 l = 0;
+            i64 r = 0;
+            for v in 0..8 {
+                if v_kind[v] != 0 {
+                    i64 w = Sfx::next(v);
+                    i64 p = v_pan[v];
+                    i64 gl = 100;
+                    i64 gr = 100;
+                    if p > 0 { gl = 100 - p; }
+                    if p < 0 { gr = 100 + p; }
+                    l += w * gl / 100;
+                    r += w * gr / 100;
+                }
+            }
+            out[2 * i] = Sfx::finish(l);
+            out[2 * i + 1] = Sfx::finish(r);
+        }
+    }
     static void mix(i16^ out, i64 n) {
         for i in 0..n {
             i64 sum = 0;
             for v in 0..8 { if v_kind[v] != 0 { sum += Sfx::next(v); } }
-            if sum > 32767 { sum = 32767; }
-            if sum < 0 - 32768 { sum = 0 - 32768; }
-            out[i] = sum;
+            out[i] = Sfx::finish(sum);
         }
     }
     static i64 hash(i16^ buf, i64 n) {

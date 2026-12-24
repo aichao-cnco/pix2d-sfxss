@@ -1,6 +1,12 @@
 # Changelog of sfxss
 
 ## Unreleased
+* **Added (sfxcore 0.4.0): a sine wave** (wave 6: `Sfx::tone(v, 6, freq, vol)`; the table of a quarter wave `sfx_sin`, round(32768 * sin(2 pi i / 256)), the 8 high bits of the phase choose the place), the word `sine` in the `.trk` format (`inst sn: sine vol=80 ...`; the error text of a wrong wave names it), the song `tests/songs/sine_scale.trk`, and the independent Python model computes the table with floating point (`tests/model.py`).
+* **Added: `Sfx::master(pct)`** (the volume of the whole mix, 0 to 400 percent, default 100) and **`Sfx::limiter(on)`** (a soft knee before the clip: a sum beyond +-24576 grows a quarter as fast: 28600 becomes 25582; a very loud sum is still cut at 32767), both in `Sfx::finish`, used by `mix` and `mix_stereo`.
+* **Added: `Sfx::pan(v, p)` and `Sfx::mix_stereo(out, n)`** (left, right, left, right ...: a voice at pan p has the left level (100 - max(p, 0)) percent and the right level (100 + min(p, 0)) percent; call `pan` after `tone`, which resets it).
+* **Tests:** `sfxsynth_test` 57 -> 89 checks (sine 0, 14141, 20000, 14141, 0, ... worked out by hand: 23170 * 20000 / 32768 = 14141.9; master 50 and 200; the soft knee; pan +100, -50, 0 and two voices), `trk_test` 149 -> 150 (the sine song against the model); all of `sh tests/run.sh` passes.
+
+## Unreleased
 
 * **The command-line tool left the engine** (2026-12-24): it is the project `sfxscli` (`tools/sfxscli.jex`, its tests and its README are there); the engine keeps only what it needs. Engine changes that the tool needed stay here: `src/wavio.j` 0.1.0 -> 0.2.0 has `Wavio::begin(path, rate, n)`, `append(fd, samples, k)` and `end(fd)` (a WAV file written in pieces), and `src/trk.j` has `Trk::title()`. `tests/trkmodel.py` has `render_to_end(text)` (every row, then samples until no voice sounds, at most 5 seconds more): the model that the tool is tested against.
 

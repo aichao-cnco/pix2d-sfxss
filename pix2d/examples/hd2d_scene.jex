@@ -1,0 +1,42 @@
+// examples/hd2d_scene.jex: pixel art in a lit scene with depth (the look of HD-2D): a ground, a house and trees at three distances (the far ones smaller), a warm light,
+// glow, a blurred distance and dark corners. Writes docs/images/hd2d_scene.png (the engine's own PNG writer).
+//   J2K_PATH=src:$HOME/Jcmp-libs/libs jexcmp examples/hd2d_scene.jex -o scene && ./scene
+#import <stdlib>
+#import <deflate>
+#import <png>
+#import <pix2d>
+
+fnv put(Frame^ f, Stack^ s, i64 x, i64 y, i64 angle, i64 scale) {
+    Fx::shadow(f, x, y, 5 * scale, 2 * scale, 55);
+    Sprite sp = Render::smooth(s, angle, scale, 70, 3);
+    sp.outline(0x14141cff);
+    sp.draw(f, x, y);
+}
+
+fnv main() {
+    Frame f = Frame::make(480, 270);
+    f.clear(0x6fa8dcff);                                          // the sky
+    for y in 110..270 {                                           // the ground: stripes get darker and wider toward the viewer
+        i64 band = ((y - 110) / (3 + (y - 110) / 24)) % 2;
+        i64 g = 150 + (y - 110) / 4;
+        for x in 0..480 {
+            i64 shade = g - band * 14 - ((x * 7 + y * 13) % 5) * 2;
+            f.set(x, y, (60 << 24) | (shade << 16) | (60 << 8) | 255);
+        }
+    }
+    Result<Stack, Error> rh = Pix2d::from_vox(Fs::read_bytes("examples/house.vox").unwrap());
+    Result<Stack, Error> rt = Pix2d::from_ascii(Fs::read_text("examples/tree.ascii").unwrap());
+    Stack house = rh.take();
+    Stack tree = rt.take();
+    put(@f, @tree, 60, 128, 20, 2);          // far
+    put(@f, @tree, 130, 132, 80, 2);
+    put(@f, @tree, 420, 130, 140, 2);
+    put(@f, @house, 300, 160, 25, 3);        // middle
+    put(@f, @tree, 70, 190, 200, 3);
+    put(@f, @tree, 190, 215, 40, 4);         // near
+    put(@f, @house, 380, 250, 330, 5);
+    Fx::light(@f, 300, 120, 140, 0xffb050, 40);                   // a warm light over the house
+    Fx::hd2d(@f);
+    Result<i64, Error> w = Fs::write_bytes("docs/images/hd2d_scene.png", f.to_png(2, 0));
+    jout << "docs/images/hd2d_scene.png: " << (f.w * 2) << " x " << (f.h * 2) << " pixels\n";
+}

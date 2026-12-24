@@ -62,6 +62,56 @@ fnv main() {
     Sfx::sweep(0, 0 - 67108864);
     run(12);
     check("sweep 5", buf[5], 20000); check("sweep 6", buf[6], 0 - 20000); check("sweep 11", buf[11], 0 - 20000); check("sweep 0", buf[0], 20000);
+    // sine 1000 Hz at 8000 Hz, volume 100: the phase moves 32 of 256 places a sample: places 0 32 64 96 128 160 192 224 of the table round(32768 * sin(2 pi i / 256)):
+    //   0, 23170, 32768, 23170, 0, -23170, -32768, -23170, each times 20000 / 32768 (23170 * 20000 / 32768 = 14141.9, cut towards 0): 0 14141 20000 14141 0 -14141 -20000 -14141
+    Sfx::init(8000);
+    Sfx::tone(0, 6, 1000, 100);
+    run(8);
+    all("sine", 0, 14141, 20000, 14141, 0, 0 - 14141, 0 - 20000, 0 - 14141);
+    // the master volume: a square of 1000 Hz at volume 100 (+-20000) at 50 percent is +-10000, at 200 percent it is cut at 32767 / -32768 (40000)
+    Sfx::init(8000);
+    Sfx::square(0, 1000, 100);
+    Sfx::master(50);
+    run(8);
+    all("master 50", 10000, 10000, 10000, 10000, 0 - 10000, 0 - 10000, 0 - 10000, 0 - 10000);
+    Sfx::init(8000);
+    Sfx::square(0, 1000, 100);
+    Sfx::master(200);
+    run(8);
+    check("master 200 is cut: high", buf[0], 32767); check("master 200 is cut: low", buf[4], 0 - 32768);
+    // the soft knee: two voices of 14336 (volume 71.68 is not a whole number: use sums of voices) -> a sum of 28672 becomes 24576 + 4096 / 4 = 25600; -28672 becomes -25600; 20000 is below the knee
+    Sfx::init(8000);
+    Sfx::square(0, 1000, 100); Sfx::square(1, 1000, 43);             // 20000 + 8600 = 28600 -> 24576 + (28600 - 24576) / 4 = 24576 + 1006 = 25582
+    Sfx::limiter(1);
+    run(8);
+    check("limiter: 28600 becomes 25582", buf[0], 25582); check("limiter: the low half", buf[4], 0 - 25582);
+    Sfx::init(8000);
+    Sfx::square(0, 1000, 100);
+    Sfx::limiter(1);
+    run(8);
+    check("limiter: 20000 is below the knee", buf[0], 20000);
+    Sfx::init(8000);
+    Sfx::square(0, 1000, 100); Sfx::square(1, 1000, 100); Sfx::square(2, 1000, 100);   // 60000 -> 24576 + 35424 / 4 = 33432 -> cut at 32767
+    Sfx::limiter(1);
+    run(8);
+    check("limiter: a very loud sum is still cut", buf[0], 32767);
+    // stereo: a square (+-20000) at pan +100 is silent on the left and full on the right; at pan -50 the left is full and the right half (10000); a voice in the middle is full on both sides
+    Sfx::init(8000);
+    Sfx::square(0, 1000, 100); Sfx::pan(0, 100);
+    Sfx::mix_stereo((i16^)@buf, 8);
+    check("pan 100: left", buf[0], 0); check("pan 100: right", buf[1], 20000); check("pan 100: left, low half", buf[8], 0); check("pan 100: right, low half", buf[9], 0 - 20000);
+    Sfx::init(8000);
+    Sfx::square(0, 1000, 100); Sfx::pan(0, 0 - 50);
+    Sfx::mix_stereo((i16^)@buf, 8);
+    check("pan -50: left", buf[0], 20000); check("pan -50: right", buf[1], 10000);
+    Sfx::init(8000);
+    Sfx::square(0, 1000, 100);
+    Sfx::mix_stereo((i16^)@buf, 8);
+    check("pan 0: left", buf[0], 20000); check("pan 0: right", buf[1], 20000);
+    Sfx::init(8000);
+    Sfx::square(0, 1000, 100); Sfx::pan(0, 100); Sfx::square(1, 1000, 100); Sfx::pan(1, 0 - 100);
+    Sfx::mix_stereo((i16^)@buf, 8);
+    check("two voices, one left one right: left", buf[0], 20000); check("two voices: right", buf[1], 20000);
     // a voice number outside 0 .. 7 and a wave that does not exist do nothing
     Sfx::init(8000);
     Sfx::tone(8, 1, 1000, 100); Sfx::tone(0, 2, 1000, 100); Sfx::tone(0, 9, 1000, 100); Sfx::env(9, 1, 1, 1, 1); Sfx::sweep(9, 5); Sfx::hold(9, 5);

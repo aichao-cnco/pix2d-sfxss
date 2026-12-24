@@ -1,5 +1,5 @@
-// examples/gallery.jex: renders each stack of examples/ at 8 angles (shaded, outlined) into one picture and writes it as a PPM (P3, text) on the standard output.
-//   J2K_PATH=src:$HOME/Jcmp-libs/libs jexcmp examples/gallery.jex -o gallery && ./gallery > gallery.ppm
+// examples/gallery.jex: renders each stack of examples/ at 8 angles (shaded, outlined) into one picture and writes docs/images/gallery.png (the engine's own PNG writer).
+//   J2K_PATH=src:$HOME/Jcmp-libs/libs jexcmp examples/gallery.jex -o gallery && ./gallery
 #import <stdlib>
 #import <deflate>
 #import <png>
@@ -9,7 +9,7 @@ fnv add_row(Frame^ sheet, String path, i64 row, i64 scale) {
     Result<Stack, Error> r = Pix2d::from_ascii(Fs::read_text(path).unwrap());
     Stack s = r.take();
     for k in 0..8 {
-        Sprite sp = Render::stack(@s, k * 45, scale, 55);
+        Sprite sp = Render::smooth(@s, k * 45, scale, 55, 3);
         sp.outline(0x101018ff);
         sp.draw(sheet, 40 + k * 70, 90 + row * 110);
     }
@@ -21,13 +21,6 @@ fnv main() {
     add_row(@sheet, "examples/disc.ascii", 0, 3);
     add_row(@sheet, "examples/tree.ascii", 1, 3);
     add_row(@sheet, "examples/tower.ascii", 2, 3);
-    jout << "P3\n" << stg(sheet.w) << " " << stg(sheet.h) << "\n255\n";
-    for y in 0..sheet.h {
-        String row = "";                           // one row at a time: a small String
-        for x in 0..sheet.w {
-            i64 c = sheet.get(x, y);
-            row.append(stg((c >> 24) & 255)); row.push(' '); row.append(stg((c >> 16) & 255)); row.push(' '); row.append(stg((c >> 8) & 255)); row.push(' ');
-        }
-        jout << row << "\n";
-    }
+    Result<i64, Error> w = Fs::write_bytes("docs/images/gallery.png", sheet.to_png(2, 0x2a3550));       // the engine writes the PNG itself
+    jout << "docs/images/gallery.png: " << (sheet.w * 2) << " x " << (sheet.h * 2) << " pixels\n";
 }

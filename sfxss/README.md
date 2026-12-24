@@ -172,14 +172,16 @@ sfxss/
 - [ ] **A3, rest** the sinks for Linux and an app (and `sfxscli play` on top of them)
 - [ ] **A4** a bare-metal sink: the PC speaker
 - [ ] **A5** decoders (OGG, MP3) as voices
-- [ ] pan, master gain, limiter, the sine wave, filters (from the plan, not in the code yet)
+- [x] pan, master gain, limiter, the sine wave (sfxcore 0.4.0)
+- [ ] filters
 
 ## Contributing
 
 Questions and ideas: open an issue. A change comes with a test whose numbers are worked out by hand or come from an independent model, and a line in `CHANGELOG.md` with the names and the numbers before and after.
 
 ## License
-MIT, see [../LICENSE](../LICENSE).
+
+License: to be chosen.
 
 ## Contact
 

@@ -107,7 +107,8 @@ sfxscli/
 Questions and ideas: open an issue. A change comes with a test and a line in `CHANGELOG.md`.
 
 ## License
-MIT, see [../LICENSE](../LICENSE).
+
+License: to be chosen.
 
 ## Contact
 

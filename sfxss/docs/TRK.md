@@ -7,7 +7,7 @@ The format: lines; a line that starts with # is a comment; empty lines do not co
   title: Little tune                  (free text)
   rate: 8000                          (samples a second, 4000 to 48000; default 8000)
   tempo: 120                          (beats a minute, 20 to 400; a row is a quarter of a beat; default 120)
-  inst lead: square vol=80 env=2,40,60,60       (name, wave: square triangle saw noise; volume 1 to 100; envelope attack ms, decay ms, sustain %, release ms)
+  inst lead: square vol=80 env=2,40,60,60       (name, wave: square triangle saw noise sine; volume 1 to 100; envelope attack ms, decay ms, sustain %, release ms)
   pattern A:                          (the rows follow, one line for each row; the cells of the channels are separated by |)
     c4 lead | e3 bass | -
     off     | -       | hat

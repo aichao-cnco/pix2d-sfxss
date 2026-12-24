@@ -11,7 +11,7 @@ def note_milli(name):
     return base << shift if shift >= 0 else base >> -shift
 def parse(text):
     rate, tempo, insts, pats, order, cur = 8000, 120, [], {}, [], None
-    waves = {"square": 1, "triangle": 3, "saw": 4, "noise": 5}
+    waves = {"square": 1, "triangle": 3, "saw": 4, "noise": 5, "sine": 6}
     for raw in text.split("\n"):
         line = raw.strip()
         if not line or line.startswith("#"): continue

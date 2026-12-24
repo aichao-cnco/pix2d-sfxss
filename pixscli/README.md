@@ -17,9 +17,10 @@
 * `pixscli info FILE`: what a stack is (size, slices, lit dots)
 * `pixscli show FILE`: draw it turned, scaled, shaded, outlined, as letters, as characters by brightness, or in colour
 * `pixscli spin FILE`: draw it at 8 angles
+* `pixscli render FILE -o OUT.png`: make a **PNG picture** (one angle, or a row of angles with `--sheet N`)
 * `pixscli help [COMMAND]`: a page for each command
 
-It reads `.ascii` files (and PNG strips with `--slices N`). A window version (`pixsgui`) is planned.
+It reads `.ascii` files, **MagicaVoxel `.vox` files** and PNG strips (`--slices N`). A window version (`pixsgui`) is planned.
 
 ### Built with
 
@@ -65,6 +66,23 @@ examples/disc.ascii: 6 x 6 x 3 (width x height x slices), 60 lit dots of 108, a 
 ./pixscli spin examples/disc.ascii
 ```
 
+### Make a picture of your own model
+
+```sh
+./pixscli render examples/house.vox -o house.png --sheet 8 --scale 5 --dark 70 --outline --smooth 3
+```
+```
+house.png: 880 x 155 pixels, 8 angle(s)
+```
+
+<div align="center">
+
+![A house from MagicaVoxel (examples/house.vox) at 8 angles, drawn by pixscli](docs/images/house_vox.png)
+
+</div>
+
+Any model you make in [MagicaVoxel](https://ephtracy.github.io/) and save as `.vox`, or any stack you write as `.ascii`, works the same. `--angle DEG` draws one angle, `--scale N` makes every dot N x N pixels, `--smooth N` looks at every dot N x N times (smoother turns), `--bg RRGGBB` sets the background. **`pixscli pixelate PHOTO -o OUT.png --size 96 --colors 24`** turns a photograph (JPEG or PNG) into pixel art (`--dither`, `--saturate`, `--look hd2d`). **`--light DEG`** lights the model from one side (0 right, 90 front, 180 left, 270 behind); **`--look hd2d`** gives the HD-2D look: a shadow under every model, a glow around the bright parts, a blurred distance and dark corners.
+
 A wrong word says what is wrong, marks it and names the word that was meant (exit code 2):
 
 ```
@@ -75,7 +93,7 @@ pixscli: unknown word "shw"
 
 did you mean:  pixscli show
 
-words: info show spin help
+words: info show spin render help
 see: pixscli help
 ```
 
@@ -88,8 +106,11 @@ pixscli/
 ├── tools/
 │   └── pixscli.jex      the tool
 ├── examples/
-│   └── disc.ascii       a 6 x 6 x 3 stack
-├── test.sh              words, errors, exit codes, the lines it prints
+│   ├── disc.ascii       a 6 x 6 x 3 stack
+│   └── house.vox        a 10 x 10 x 9 model made for MagicaVoxel
+├── docs/images/         the picture of the README
+├── tests/png_valid.py   reads the PNG that `render` writes with Python (CRC, size, data)
+├── test.sh              words, errors, exit codes, the lines it prints, the PNG files
 ├── CHANGELOG.md
 └── README.md
 ```
@@ -97,9 +118,11 @@ pixscli/
 ## Roadmap
 
 - [x] `info`, `show`, `spin`, `help`
+- [x] `render` (PNG) and the `.vox` reader
 - [ ] `bake` (a sheet of rotations) and `convert` (to `.cge`), after the engine steps X2 and X3
 - [ ] `--json` and shell completion
 - [ ] the window version `pixsgui`
 
 ## License
+
 MIT, see [../LICENSE](../LICENSE).

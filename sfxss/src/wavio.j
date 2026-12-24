@@ -1,4 +1,4 @@
-// wavio 0.1.0 -- a file layer of sfxss (outside the core: it makes system calls): write mono 16-bit samples as a WAV file, read a WAV file into memory.   #import "wavio"   (license: MIT)
+// wavio 0.1.0 -- a file layer of sfxss (outside the core: it makes system calls): write mono 16-bit samples as a WAV file, read a WAV file into memory.   #import "wavio"   (license: to be chosen)
 //   Wavio::write("out.wav", samples, n, 8000);      // true when the file was written; samples: i16^ with n samples
 //   i64 fd = Wavio::begin("out.wav", 8000, n);   Wavio::append(fd, samples, k);   Wavio::end(fd);     // the same in pieces: n is the total number of samples (known first, it is in the header); -1 when the file cannot be made
 //   String bytes = Wavio::read("in.wav");           // the bytes of a file ("" when it cannot be read); give them to Sfx::wav_info

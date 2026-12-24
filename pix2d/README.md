@@ -15,7 +15,7 @@ Models are stacks of flat slices, drawn one above the other, turned, shaded and 
 
 `pix2d` turns a pile of flat pixel slices (a *stack*) into a picture that looks three-dimensional: the sprite-stacking technique. It is **only the engine** (a library). To use it from a terminal there is the separate tool [`pixscli`](../pixscli/) (and a window version is planned).
 
-* **the core** (`src/pix2d.j`): the `Stack`, the readers (`.ascii` text files and PNG strips), the turning, scaling, shading and outline, the `Frame` you draw on, and pictures as text for a terminal;
+* **the core** (`src/pix2d.j`): the `Stack`, the readers (`.ascii` text files, MagicaVoxel `.vox` files and PNG strips), the turning (also the smooth turn, `Render::smooth`), scaling, shading and outline, the `Frame` you draw on, and pictures as text for a terminal and as PNG files (`Frame::to_png`);
 * **the tests** (`tests/`, `test.sh`): every value is worked out by hand or by an independent Python model.
 
 Design points: whole numbers only (every machine draws the same dots), no hidden dependencies (the standard library and `<png>`), light to install (one source file), pictures can go **in** and **out** as plain text.
@@ -29,9 +29,25 @@ Design points: whole numbers only (every machine draws the same dots), no hidden
 
 ![Three stacks (a disc, a tree, a tower) turned by 0, 45, 90 ... 315 degrees, shaded and outlined by pix2d](docs/images/gallery.png)
 
-*Three stacks of `examples/` (`disc.ascii`, `tree.ascii`, `tower.ascii`), each at 8 angles, shaded from 55% (bottom slice) to 100% (top slice) and outlined. Made by `examples/gallery.jex`, 61 lines of Jex on top of the engine; nothing but the CPU drew it.*
+*Three stacks of `examples/` (`disc.ascii`, `tree.ascii`, `tower.ascii`), each at 8 angles, shaded from 55% (bottom slice) to 100% (top slice) and outlined. Made by `examples/gallery.jex` on top of the engine (the PNG file is written by the engine too, `Frame::to_png`); nothing but the CPU drew it.*
 
 </div>
+
+## HD-2D
+
+The effects of **`Fx`** give pixel art the look of a lit scene with depth: `Fx::shadow` (a soft shadow under an object), `Fx::light` (a point of light with a fall-off), `Fx::bloom` (glow around the bright parts), `Fx::tilt_shift` (a blurred distance), `Fx::vignette` (dark corners), `Fx::blur`, `Fx::scale`, and `Fx::hd2d` (the last three of them in one call). All of them use whole numbers, so every machine makes the same picture.
+
+<div align="center">
+
+![A scene in the HD-2D look: a house and trees at three distances, a warm light, glow, a blurred foreground, dark corners](docs/images/hd2d_scene.png)
+
+*`examples/hd2d_scene.jex`: the house is a MagicaVoxel file (`examples/house.vox`), the trees are `.ascii` stacks; the far ones are smaller (a scale of 2, 3, 4 and 5).*
+
+</div>
+
+## Models, the isometric view and landscapes
+
+Models are made in code: `Make::car(0x1f5fd0ff)` is a sports car of 1,136 dots; `Iso::model(@car, yaw, 2)` draws it as small cubes with three faces, from four sides; `Land::terrain(40, 40, 26, seed)` is a landscape with sea, grass, rock and trees. See `examples/car.jex`, `examples/land.jex`, `examples/models.jex` (the pictures are in `docs/images/`).
 
 ## Getting started
 
@@ -116,11 +132,13 @@ pix2d/
 ├── examples/
 │   ├── disc.ascii         a 6 x 6 x 3 example stack
 │   ├── tree.ascii         a 9 x 9 x 12 tree
+│   ├── house.vox          a 10 x 10 x 9 house (MagicaVoxel)
+│   ├── hd2d_scene.jex     the picture of the HD-2D section
 │   ├── tower.ascii        an 8 x 8 x 10 tower
 │   └── gallery.jex        renders the three at 8 angles into one picture (PPM on the standard output)
 ├── docs/
 │   ├── PLAN.md            the plan of the whole engine, the speed numbers, the decisions
-│   └── images/gallery.png the picture above
+│   └── images/            gallery.png and hd2d_scene.png (made by the engine)
 ├── test.sh                runs the library test and the tool test
 ├── CHANGELOG.md           every change, with names and numbers
 └── README.md
@@ -130,6 +148,8 @@ pix2d/
 
 - [x] **X0** the stack, the `.ascii` reader, the PNG strip reader, a frame to draw on
 - [x] **X1** turning (no holes), scaling, shading, outline, sprites, pictures as text
+- [x] **H0** HD-2D effects (`Fx`): shadow, light, bloom, tilt shift, vignette, blur
+- [ ] **H1** a scene with layers, depth and perspective in the engine (today the example places the objects by hand)
 - [ ] **X2** baked rotations (a sprite sheet of 64 angles: about 30 to 50 times faster to draw), a list of only the lit dots, animation
 - [ ] **X3** importers for `.vox` and `.obj`, a tool command to convert to a `.cge` file
 - [ ] **X4** `.glb`
@@ -144,7 +164,8 @@ Speed today (measured, a 32 x 32 x 20 stack): about 1.9 ms to draw. See `docs/PL
 Open an issue or a pull request. Keep the changes small, add a test with a value worked out by hand, and add a line to `CHANGELOG.md` with the names of what changed.
 
 ## License
-MIT, see [../LICENSE](../LICENSE).
+
+To be chosen by the author before the first public release (until then: all rights reserved).
 
 ## Contact
 

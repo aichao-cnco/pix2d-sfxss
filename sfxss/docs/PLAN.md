@@ -32,10 +32,10 @@
 | Step | What | State |
 |---|---|---|
 | A0 | the core mixer and the WAV voice | done |
-| A1 | synthesis, envelopes, sound-effect recipes | done (no sine and no filters yet) |
+| A1 | synthesis, envelopes, sound-effect recipes | done; sine, master gain, limiter, pan and stereo mix added in sfxcore 0.4.0 (no filters yet) |
 | A2 | the tracker format and the player | done |
 | A3 | the command-line tool (the separate project `sfxscli`) and the sinks for Linux and an app | the tool (render, info) is done; the sinks are not |
 | A4 | a bare-metal sink: the PC speaker | |
 | A5 | decoders (OGG, MP3) as voices | |
 
-Not in the code yet from the layers above: pan, a master gain, a limiter, the sine wave, the filters.
+Not in the code yet from the layers above: the filters.

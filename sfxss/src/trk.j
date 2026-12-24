@@ -1,4 +1,4 @@
-// trk 0.1.0 -- the text format of songs of sfxss (.trk): read a song from text into the tables of the player, notes to frequencies.   #import "trk"   (license: MIT)
+// trk 0.1.0 -- the text format of songs of sfxss (.trk): read a song from text into the tables of the player, notes to frequencies.   #import "trk"   (license: to be chosen)
 //   String error = Trk::load(text);                       // "" when the song was read, else "line N: what is wrong"; then Player::render plays it (the rate is the one that the song says, 8000 by default)
 //   Trk::note_milli("c#4")   Trk::note_milli("bb3")        // a note name to thousandths of a Hz (A4 = "a4" = 440000), or -1 when it is not a note
 //   Trk::tempo()   Trk::rows()   Trk::rate()   Trk::channels()   Trk::title()     // what the song said (after load)
@@ -56,7 +56,7 @@ struct Trk {
         return base >> (0 - sh);
     }
     static i64 wave_of(String w) {
-        if w == "square" { return 1; } if w == "triangle" { return 3; } if w == "saw" { return 4; } if w == "noise" { return 5; }
+        if w == "square" { return 1; } if w == "triangle" { return 3; } if w == "saw" { return 4; } if w == "noise" { return 5; } if w == "sine" { return 6; }
         return 0 - 1;
     }
     static bool is_number(String s) {
@@ -112,7 +112,7 @@ struct Trk {
                 String[] w = line.slice(colon + 1, line.len).trim().split(" ");
                 if nm.len == 0 || w.len == 0 { err = Trk::fail(no, "an instrument needs a name and a wave"); w.free(); continue; }
                 i64 wave = Trk::wave_of(w[0]);
-                if wave < 0 { err = Trk::fail(no, "the wave is square, triangle, saw or noise, not " + w[0]); w.free(); continue; }
+                if wave < 0 { err = Trk::fail(no, "the wave is square, triangle, saw, sine or noise, not " + w[0]); w.free(); continue; }
                 i64 vol = 100;
                 String vs = Trk::option(w, "vol");
                 if vs.len > 0 { if !Trk::is_number(vs) || vs.to_int() < 1 || vs.to_int() > 100 { err = Trk::fail(no, "vol is 1 to 100"); w.free(); continue; } vol = vs.to_int(); }

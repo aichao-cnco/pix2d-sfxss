@@ -1,10 +1,11 @@
-// pixscli 0.2.0: the command line tool of the engine pix2d: look at a stack (.ascii) in the terminal.   pixscli help
+// pixscli 0.3.0: the command line tool of the engine pix2d: look at a stack (.ascii) in the terminal.   pixscli help
 #import <stdlib>
 #import <deflate>
 #import <png>
+#import <jpeg>
 #import <pix2d>
 
-String version() { return "0.2.0"; }
+String version() { return "0.3.0"; }
 
 i64 lev(String a, String b) {
     i64[] prev = arr(b.len + 2);
@@ -44,8 +45,9 @@ void help_short() {
     jout << "  info   what a stack is (size, slices, dots)\n";
     jout << "  show   draw it turned, scaled, shaded, outlined\n";
     jout << "  spin   draw it at 8 angles, one after the other\n";
+    jout << "  render make a PNG picture of it (one angle or a row of angles)\n";
     jout << "  help   pixscli help COMMAND  a page\n\n";
-    jout << "  -V  the version     FILE is a .ascii file or a PNG strip (--slices N)\n";
+    jout << "  -V  the version     FILE is a .ascii or .vox file, or a PNG strip (--slices N)\n";
     jout << "Exit: 0 ok, 1 an error, 2 wrong words.\n";
 }
 
@@ -54,6 +56,10 @@ void help_page(String c) {
         jout << "USAGE\n  pixscli info FILE [--slices N]\n\nTells the size of the stack, how many slices and dots, and how many dots are lit.\n\nEXAMPLES\n  pixscli info disc.ascii\n  pixscli info tree.png --slices 12\n";
     } else if c == "show" {
         jout << "USAGE\n  pixscli show FILE [--angle DEG] [--scale N] [--dark PCT] [--outline] [--mode letters|ascii|color] [--slices N]\n\nDraws the stack turned by DEG degrees (default 0), every dot a block of N x N (default 1),\nshaded from PCT percent at the bottom to 100 at the top (default 100: no shading).\n\nFLAGS\n  --mode letters   one letter per colour (default)\n  --mode ascii     characters by brightness\n  --mode color     blocks with the colours (a colour terminal)\n  --outline        a black line around the picture\n\nEXAMPLES\n  pixscli show disc.ascii --angle 30\n  pixscli show disc.ascii --mode color --scale 2 --dark 60 --outline\n";
+    } else if c == "render" {
+        jout << "USAGE\n  pixscli render FILE -o OUT.png [--angle DEG | --sheet N] [--scale N] [--dark PCT] [--outline] [--smooth N] [--light DEG] [--look flat|hd2d] [--bg RRGGBB] [--slices N]\n\nMakes a PNG picture of the stack: one angle (--angle, default 0) or a row of N angles (--sheet N: 0, 360/N, ...).\nEvery dot is a block of N x N pixels (--scale, default 4); --smooth N looks at each dot N x N times (smoother turns);\nthe background colour is --bg (default 2a3550); --look hd2d adds a shadow under each model, a glow, a blurred distance and dark corners. FILE is a .ascii or .vox file (MagicaVoxel), or a PNG strip (--slices N).\n\nEXAMPLES\n  pixscli render tree.vox -o tree.png --sheet 8 --dark 60 --outline\n  pixscli render disc.ascii -o disc.png --angle 30 --smooth 3 --scale 8\n  pixscli render house.vox -o house_hd.png --sheet 4 --look hd2d\n";
+    } else if c == "pixelate" {
+        jout << "USAGE\n  pixscli pixelate PHOTO -o OUT.png [--size N] [--colors K] [--dither N] [--scale N] [--saturate PCT] [--sharpen PCT] [--outline PCT] [--levels 0|1] [--bits 1..8] [--mode 2d|2.5d|hd] [--depth N] [--look flat|hd2d]\n\nMakes pixel art of a photograph (JPEG or PNG): the picture is made N dots wide (default 128), the lightness is stretched (--levels), the edges sharpened (--sharpen, 80) and the strong edges get a dark line (--outline, 35), the colours are cut down to K (default 24: median cut, then k-means; --bits 4 means 16 colours, --bits 8 means 256), --mode 2d is flat, --mode 2.5d makes a relief (a bright dot stands up to --depth slices), --mode hd adds the glow of HD-2D, the dots are given to the nearest colour (--dither 0 to 100 adds the ordered dither of a 4 x 4 matrix), and the result is made SCALE times bigger (default 6). --saturate 130 gives more colour; --look hd2d adds the glow and the dark corners.\n\nEXAMPLES\n  pixscli pixelate car.jpg -o car.png --size 96 --colors 24 --dither 30\n  pixscli pixelate car.jpg -o car_hd.png --size 80 --look hd2d\n";
     } else if c == "spin" {
         jout << "USAGE\n  pixscli spin FILE [--scale N] [--mode letters|ascii|color]\n\nDraws the stack at 0, 45, 90 ... 315 degrees.\n\nEXAMPLES\n  pixscli spin disc.ascii\n";
     } else {
@@ -68,6 +74,12 @@ String read_file(String path) {
 }
 
 Result<Stack, Error> load_stack(String path, i64 slices) {
+    if path.ends_with(".vox") {
+        Result<String, Error> rv = Fs::read_bytes(path);
+        if rv.is_err() { return Result<Stack, Error>::Err(Error::make(ErrorKind::Invalid, "cannot read " + path)); }
+        String vd = rv.take();
+        return Pix2d::from_vox(vd);
+    }
     if path.ends_with(".png") {
         Result<String, Error> rb = Fs::read_bytes(path);
         if rb.is_err() { return Result<Stack, Error>::Err(Error::make(ErrorKind::Invalid, "cannot read " + path)); }
@@ -86,15 +98,335 @@ String draw_text(Sprite^ sp, String mode) {
     return sp^.f.to_text();
 }
 
+// ---- pixelate: a photograph (JPEG or PNG) becomes pixel art: the picture is made small (the mean of the dots of each cell), the colours are cut down to a palette
+// (median cut), the dots are given to the nearest colour of the palette (with the ordered dither of a 4 x 4 matrix when asked), and the result is made big again.
+i64 px_chan(i64 c, i64 ch) { return (c >> (16 - 8 * ch)) & 255; }
+
+// the palette (0xRRGGBB, at most k colours) of the dots `dots` by median cut: a box is cut at the middle of the dots (sorted by its widest channel) until there are k boxes
+i64[] px_palette(i64[] dots, i64 k) {
+    i64 n = dots.len;
+    i64[] idx = arr(n + 1);
+    for i in 0..n { idx.push(i); }
+    i64[] lo = arr(k + 1);
+    i64[] hi = arr(k + 1);
+    lo.push(0); hi.push(n);
+    while lo.len < k {
+        // the box with the most dots that can still be cut
+        i64 best = 0 - 1;
+        i64 bn = 1;
+        for b in 0..lo.len { if hi[b] - lo[b] > bn { bn = hi[b] - lo[b]; best = b; } }
+        if best < 0 { break; }
+        i64 mn0 = 255; i64 mx0 = 0; i64 mn1 = 255; i64 mx1 = 0; i64 mn2 = 255; i64 mx2 = 0;
+        for q in lo[best]..hi[best] {
+            i64 c = dots[idx[q]];
+            i64 r = px_chan(c, 0); i64 g = px_chan(c, 1); i64 bl = px_chan(c, 2);
+            if r < mn0 { mn0 = r; } if r > mx0 { mx0 = r; }
+            if g < mn1 { mn1 = g; } if g > mx1 { mx1 = g; }
+            if bl < mn2 { mn2 = bl; } if bl > mx2 { mx2 = bl; }
+        }
+        i64 ch = 0;
+        i64 wd = mx0 - mn0;
+        if mx1 - mn1 > wd { ch = 1; wd = mx1 - mn1; }
+        if mx2 - mn2 > wd { ch = 2; wd = mx2 - mn2; }
+        if wd == 0 { hi[best] = lo[best] + 1; continue; }                      // all the same colour: this box cannot be cut: mark it as one dot (it is not looked at again)
+        // a counting sort of the dots of the box by the channel
+        i64[] cnt = arr(257);
+        for v in 0..257 { cnt.push(0); }
+        for q in lo[best]..hi[best] { cnt[px_chan(dots[idx[q]], ch) + 1] += 1; }
+        for v in 1..257 { cnt[v] += cnt[v - 1]; }
+        i64 span = hi[best] - lo[best];
+        i64[] tmp = arr(span + 1);
+        for t in 0..span { tmp.push(0); }
+        for q in lo[best]..hi[best] {
+            i64 v = px_chan(dots[idx[q]], ch);
+            tmp[cnt[v]] = idx[q];
+            cnt[v] += 1;
+        }
+        for t in 0..span { idx[lo[best] + t] = tmp[t]; }
+        i64 mid = lo[best] + span / 2;
+        lo.push(mid);
+        hi.push(hi[best]);
+        hi[best] = mid;
+    }
+    i64[] pal = arr(lo.len + 1);
+    for b in 0..lo.len {
+        i64 r = 0; i64 g = 0; i64 bl = 0;
+        i64 m = hi[b] - lo[b];
+        if m < 1 { m = 1; }
+        for q in lo[b]..hi[b] {
+            i64 c = dots[idx[q]];
+            r += px_chan(c, 0); g += px_chan(c, 1); bl += px_chan(c, 2);
+        }
+        pal.push(((r / m) << 16) | ((g / m) << 8) | (bl / m));
+    }
+    return pal;
+}
+
+i64 px_nearest(i64[] pal, i64 r, i64 g, i64 b) {
+    i64 best = 0;
+    i64 bd = 1 << 60;
+    for q in 0..pal.len {
+        i64 dr = r - px_chan(pal[q], 0);
+        i64 dg = g - px_chan(pal[q], 1);
+        i64 db = b - px_chan(pal[q], 2);
+        i64 dd = dr * dr * 3 + dg * dg * 4 + db * db * 2;              // the eye is the most sensitive to green
+        if dd < bd { bd = dd; best = q; }
+    }
+    return pal[best];
+}
+
+// the palette moves to the mean of the dots that are nearest to each of its colours (a few rounds of k-means): the colours fit the picture better than the cut alone
+i64[] px_refine(i64[] dots, i64[] pal0, i64 rounds) {
+    i64[] pal = pal0;
+    for rd in 0..rounds {
+        i64[] sr = arr(pal.len + 1); i64[] sg = arr(pal.len + 1); i64[] sb = arr(pal.len + 1); i64[] sn = arr(pal.len + 1);
+        for q in 0..pal.len { sr.push(0); sg.push(0); sb.push(0); sn.push(0); }
+        for d in 0..dots.len {
+            i64 c = dots[d];
+            i64 r = px_chan(c, 0); i64 g = px_chan(c, 1); i64 b = px_chan(c, 2);
+            i64 best = 0;
+            i64 bd = 1 << 60;
+            for q in 0..pal.len {
+                i64 dr = r - px_chan(pal[q], 0); i64 dg = g - px_chan(pal[q], 1); i64 db = b - px_chan(pal[q], 2);
+                i64 dd = dr * dr * 3 + dg * dg * 4 + db * db * 2;
+                if dd < bd { bd = dd; best = q; }
+            }
+            sr[best] += r; sg[best] += g; sb[best] += b; sn[best] += 1;
+        }
+        i64[] np = arr(pal.len + 1);
+        for q in 0..pal.len {
+            if sn[q] == 0 { np.push(pal[q]); } else { np.push(((sr[q] / sn[q]) << 16) | ((sg[q] / sn[q]) << 8) | (sb[q] / sn[q])); }
+        }
+        pal = np;
+    }
+    return pal;
+}
+
+i64 px_clamp(i64 v) { if v < 0 { return 0; } if v > 255 { return 255; } return v; }
+
+i64 cmd_pixelate(String[] a) {
+    String file = "";
+    String out = "";
+    i64 w = 128;
+    i64 colors = 24;
+    i64 dither = 0;
+    i64 scale = 6;
+    i64 sat = 115;
+    i64 sharpen = 80;                    // percent of the unsharp mask (0: none)
+    i64 outline = 35;                    // percent of darkening on a strong edge (0: none)
+    i64 levels = 1;                      // 1: stretch the lightness (auto levels)
+    String look = "flat";
+    String mode = "2d";
+    i64 bits = 0;                        // --bits N: 2^N colours (1 to 8); 0: --colors says
+    i64 depth = 4;                       // --mode 2.5d: how many slices high a bright dot can be
+    i64 i = 2;
+    while i < a.len {
+        String o = a[i] + "";
+        if !o.starts_with("-") { file = o; i += 1; continue; }
+        if i + 1 >= a.len { jerr << "pixscli: " << o << " needs a value\n"; return 2; }
+        String v = a[i + 1] + "";
+        if o == "-o" { out = v; }
+        else if o == "--size" { w = v.to_int(); }
+        else if o == "--colors" { colors = v.to_int(); }
+        else if o == "--dither" { dither = v.to_int(); }
+        else if o == "--scale" { scale = v.to_int(); }
+        else if o == "--saturate" { sat = v.to_int(); }
+        else if o == "--sharpen" { sharpen = v.to_int(); }
+        else if o == "--outline" { outline = v.to_int(); }
+        else if o == "--levels" { levels = v.to_int(); }
+        else if o == "--look" { look = v; }
+        else if o == "--mode" { mode = v; }
+        else if o == "--bits" { bits = v.to_int(); }
+        else if o == "--depth" { depth = v.to_int(); }
+        else { wrong_word(o, "-o --size --colors --dither --scale --saturate --sharpen --outline --levels --look --mode --bits --depth"); return 2; }
+        i += 2;
+    }
+    if file.len == 0 || out.len == 0 { jerr << "pixscli: pixelate FILE -o OUT.png [--size N] [--colors K] [--dither N] [--scale N] [--saturate PCT] [--look flat|hd2d]\n"; return 2; }
+    if w < 4 || w > 512 || colors < 2 || colors > 256 || scale < 1 || scale > 32 || dither < 0 || dither > 100 { jerr << "pixscli: --size 4..512, --colors 2..256, --dither 0..100, --scale 1..32\n"; return 2; }
+    if mode == "hd" { mode = "2d"; look = "hd2d"; }
+    if mode != "2d" && mode != "2.5d" { jerr << "pixscli: --mode is 2d, 2.5d or hd\n"; return 2; }
+    if look != "flat" && look != "hd2d" { jerr << "pixscli: --look is flat or hd2d\n"; return 2; }
+    if bits != 0 { if bits < 1 || bits > 8 { jerr << "pixscli: --bits is 1 to 8 (2 to 256 colours)\n"; return 2; } colors = 1 << bits; }
+    if depth < 1 || depth > 24 { jerr << "pixscli: --depth is 1 to 24\n"; return 2; }
+    Result<String, Error> rd = Fs::read_bytes(file);
+    if rd.is_err() { jerr << "pixscli: cannot read " << file << "\n"; return 1; }
+    String raw = rd.take();
+    bool ok = false;
+    Image im;
+    if raw.len > 3 && (raw[0] & 255) == 255 && (raw[1] & 255) == 216 { im = Jpeg::decode(raw, @ok); if !ok { jerr << "pixscli: " << Jpeg::error() << "\n"; return 1; } }
+    else { im = Png::decode(raw, @ok); if !ok { jerr << "pixscli: " << file << " is not a JPEG or a PNG picture that can be read\n"; return 1; } }
+    i64 h = im.h * w / im.w;
+    if h < 1 { h = 1; }
+    // the small picture: the mean of the dots of each cell
+    i64[] dots = arr(w * h + 1);
+    for y in 0..h {
+        i64 y0 = y * im.h / h;
+        i64 y1 = (y + 1) * im.h / h;
+        if y1 <= y0 { y1 = y0 + 1; }
+        for x in 0..w {
+            i64 x0 = x * im.w / w;
+            i64 x1 = (x + 1) * im.w / w;
+            if x1 <= x0 { x1 = x0 + 1; }
+            i64 r = 0; i64 g = 0; i64 b = 0; i64 cnt = 0;
+            for yy in y0..y1 { for xx in x0..x1 { r += im.red(xx, yy); g += im.green(xx, yy); b += im.blue(xx, yy); cnt += 1; } }
+            r = r / cnt; g = g / cnt; b = b / cnt;
+            if sat != 100 {                                              // a little more colour: away from the grey of the dot
+                i64 gray = (r * 3 + g * 6 + b) / 10;
+                r = px_clamp(gray + (r - gray) * sat / 100); g = px_clamp(gray + (g - gray) * sat / 100); b = px_clamp(gray + (b - gray) * sat / 100);
+            }
+            dots.push((r << 16) | (g << 8) | b);
+        }
+    }
+    // the pictures of a photograph need help to read as pixel art: the lightness stretched, the edges sharpened, a dark line on the strong edges
+    if levels == 1 {
+        i64[] hist = arr(257);
+        for v in 0..256 { hist.push(0); }
+        for d in 0..dots.len { i64 c0 = dots[d]; hist[(px_chan(c0, 0) * 3 + px_chan(c0, 1) * 6 + px_chan(c0, 2)) / 10] += 1; }
+        i64 acc = 0; i64 lo = 0; i64 hi = 255;
+        i64 tot = dots.len;
+        for v in 0..256 { acc += hist[v]; if acc * 100 >= tot * 1 { lo = v; break; } }
+        acc = 0;
+        for v in 0..256 { acc += hist[v]; if acc * 100 >= tot * 99 { hi = v; break; } }
+        if hi - lo > 20 {
+            for d in 0..dots.len {
+                i64 c0 = dots[d];
+                i64 r0 = px_clamp((px_chan(c0, 0) - lo) * 255 / (hi - lo)); i64 g0 = px_clamp((px_chan(c0, 1) - lo) * 255 / (hi - lo)); i64 b0 = px_clamp((px_chan(c0, 2) - lo) * 255 / (hi - lo));
+                dots[d] = (r0 << 16) | (g0 << 8) | b0;
+            }
+        }
+    }
+    if sharpen > 0 {
+        i64[] sh = arr(dots.len + 1);
+        for y in 0..h {
+            for x in 0..w {
+                i64 r1 = 0; i64 g1 = 0; i64 b1 = 0; i64 n1 = 0;
+                for dy in (0 - 1)..2 { for dx in (0 - 1)..2 {
+                    i64 qx = x + dx; i64 qy = y + dy;
+                    if qx < 0 || qy < 0 || qx >= w || qy >= h { continue; }
+                    i64 c1 = dots[qy * w + qx];
+                    r1 += px_chan(c1, 0); g1 += px_chan(c1, 1); b1 += px_chan(c1, 2); n1 += 1;
+                } }
+                i64 c2 = dots[y * w + x];
+                i64 r2 = px_chan(c2, 0); i64 g2 = px_chan(c2, 1); i64 b2 = px_chan(c2, 2);
+                r2 = px_clamp(r2 + (r2 - r1 / n1) * sharpen / 100); g2 = px_clamp(g2 + (g2 - g1 / n1) * sharpen / 100); b2 = px_clamp(b2 + (b2 - b1 / n1) * sharpen / 100);
+                sh.push((r2 << 16) | (g2 << 8) | b2);
+            }
+        }
+        for d in 0..dots.len { dots[d] = sh[d]; }
+    }
+    if outline > 0 {
+        i64[] lum = arr(dots.len + 1);
+        for d in 0..dots.len { i64 c3 = dots[d]; lum.push((px_chan(c3, 0) * 3 + px_chan(c3, 1) * 6 + px_chan(c3, 2)) / 10); }
+        for y in 1..(h - 1) {
+            for x in 1..(w - 1) {
+                i64 gx = lum[y * w + x + 1] - lum[y * w + x - 1];
+                i64 gy = lum[(y + 1) * w + x] - lum[(y - 1) * w + x];
+                if gx < 0 { gx = 0 - gx; }
+                if gy < 0 { gy = 0 - gy; }
+                if gx + gy > 70 {
+                    i64 c4 = dots[y * w + x];
+                    i64 keep = 100 - outline;
+                    dots[y * w + x] = ((px_chan(c4, 0) * keep / 100) << 16) | ((px_chan(c4, 1) * keep / 100) << 8) | (px_chan(c4, 2) * keep / 100);
+                }
+            }
+        }
+    }
+    i64[] pal = px_refine(dots, px_palette(dots, colors), 4);
+    i64[] bayer = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+    Frame small = Frame::make(w, h);
+    for y in 0..h {
+        for x in 0..w {
+            i64 c = dots[y * w + x];
+            i64 r = px_chan(c, 0); i64 g = px_chan(c, 1); i64 b = px_chan(c, 2);
+            if dither > 0 {
+                i64 off = (bayer[(y % 4) * 4 + (x % 4)] - 8) * dither / 8;     // -dither .. +dither percent of a step of 8 levels
+                r = px_clamp(r + off); g = px_clamp(g + off); b = px_clamp(b + off);
+            }
+            i64 pc = px_nearest(pal, r, g, b);
+            small.set(x, y, (pc << 8) | 255);
+        }
+    }
+    // a dot that all four neighbours disagree with, and that two or more of them agree about, takes their colour (the noise of a photograph that is left)
+    for y in 1..(h - 1) {
+        for x in 1..(w - 1) {
+            i64 me = small.get(x, y);
+            i64 up = small.get(x, y - 1);
+            i64 dn = small.get(x, y + 1);
+            i64 lf = small.get(x - 1, y);
+            i64 rt = small.get(x + 1, y);
+            if me != up && me != dn && me != lf && me != rt {
+                if up == dn || up == lf || up == rt { small.set(x, y, up); }
+                else if dn == lf || dn == rt { small.set(x, y, dn); }
+                else if lf == rt { small.set(x, y, lf); }
+            }
+        }
+    }
+    i64 pw = w * scale;
+    i64 ph = h * scale;
+    String png = "";
+    if mode == "2.5d" {
+        // the picture as a relief: a dot is as many slices high as it is bright (1 to depth); the dots are drawn from the back row to the front, the slices of a dot from the
+        // bottom up, each slice one dot higher on the picture: the top slice has the colour, the slices under it are darker (the sides of the block): the 2.5D of a stack of slices
+        i64 lift = 1;
+        i64 extra = depth * lift;
+        pw = w * scale;
+        ph = (h + extra) * scale;
+        Frame big = Frame::make(pw, ph);
+        big.clear(0);
+        i64[] ht = arr(w * h + 1);                                       // the heights: the lightness, smoothed twice (3 x 3), so that the relief is soft and not noisy
+        for y in 0..h { for x in 0..w { i64 c6 = small.get(x, y) >> 8; ht.push((px_chan(c6, 0) * 3 + px_chan(c6, 1) * 6 + px_chan(c6, 2)) / 10); } }
+        for rnd in 0..2 {
+            i64[] nh = arr(w * h + 1);
+            for y in 0..h { for x in 0..w {
+                i64 sum = 0; i64 cnt = 0;
+                for dy in (0 - 1)..2 { for dx in (0 - 1)..2 {
+                    i64 qx = x + dx; i64 qy = y + dy;
+                    if qx < 0 || qy < 0 || qx >= w || qy >= h { continue; }
+                    sum += ht[qy * w + qx]; cnt += 1;
+                } }
+                nh.push(sum / cnt);
+            } }
+            for q in 0..ht.len { ht[q] = nh[q]; }
+        }
+        for y in 0..h {
+            for x in 0..w {
+                i64 c5 = small.get(x, y) >> 8;
+                i64 hgt = 1 + ht[y * w + x] * (depth - 1) / 255;
+                for z in 0..hgt {
+                    i64 pct = 100;
+                    if z < hgt - 1 { pct = 70; }
+                    i64 col = pix_shade((c5 << 8) | 255, pct);
+                    i64 oy = (y + extra - z * lift) * scale;
+                    for qy in 0..scale { for qx in 0..scale { big.set(x * scale + qx, oy + qy, col); } }
+                }
+            }
+        }
+        if look == "hd2d" { Fx::background(@big, 0x1c2230); Fx::hd2d(@big); }
+        png = big.to_png(1, 0x1c2230);
+    } else if look == "hd2d" {
+        Frame big = Frame::make(pw, ph);
+        for y in 0..ph { for x in 0..pw { big.set(x, y, small.get(x / scale, y / scale)); } }
+        Fx::hd2d(@big);
+        png = big.to_png(1, 0);
+    } else {
+        png = small.to_png(scale, 0);
+    }
+    Result<i64, Error> wr = Fs::write_bytes(out, png);
+    if wr.is_err() { jerr << "pixscli: cannot write " << out << "\n"; return 1; }
+    jout << out << ": " << pw << " x " << ph << " pixels, " << pal.len << " colours (a picture of " << w << " x " << h << " dots)\n";
+    return 0;
+}
+
 i64 main() {
     String[] a = Env::args();
     if a.len < 2 { help_short(); return 0; }
     String cmd = a[1] + "";
-    String words = "info show spin help";
+    String words = "info show spin render pixelate help";
     if cmd == "-V" || cmd == "--version" { jout << "pixscli " << version() << "\n"; return 0; }
     if cmd == "-h" || cmd == "--help" { help_short(); return 0; }
     if cmd == "help" { String c = ""; if a.len > 2 { c = a[2] + ""; } help_page(c); return 0; }
-    if cmd != "info" && cmd != "show" && cmd != "spin" { wrong_word(cmd, words); return 2; }
+    if cmd == "pixelate" { return cmd_pixelate(a); }
+    if cmd != "info" && cmd != "show" && cmd != "spin" && cmd != "render" { wrong_word(cmd, words); return 2; }
     String file = "";
     i64 angle = 0;
     i64 scale = 1;
@@ -102,10 +434,16 @@ i64 main() {
     i64 slices = 1;
     bool outline = false;
     String mode = "letters";
+    String out = "";
+    i64 sheet = 1;
+    i64 smooth = 1;
+    i64 light = 0 - 1;                      // --light DEGREES: the stack lit from one side (-1: not lit)
+    i64 bg = 0x2a3550;
+    String look = "flat";
     i64 i = 2;
     while i < a.len {
         String o = a[i] + "";
-        if !o.starts_with("-") { if file.len == 0 { file = o; } else { wrong_word(o, "--angle --scale --dark --outline --mode --slices"); return 2; } i += 1; continue; }
+        if !o.starts_with("-") { if file.len == 0 { file = o; } else { wrong_word(o, "-o --angle --sheet --scale --dark --outline --smooth --light --look --bg --mode --slices"); return 2; } i += 1; continue; }
         if o == "--outline" { outline = true; i += 1; continue; }
         if i + 1 >= a.len { jerr << "pixscli: " << o << " needs a value:  pixscli help " << cmd << "\n"; return 2; }
         String v = a[i + 1] + "";
@@ -114,7 +452,13 @@ i64 main() {
         else if o == "--dark" { dark = v.to_int(); }
         else if o == "--slices" { slices = v.to_int(); }
         else if o == "--mode" { mode = v; }
-        else { wrong_word(o, "--angle --scale --dark --outline --mode --slices"); return 2; }
+        else if o == "-o" { out = v; }
+        else if o == "--sheet" { sheet = v.to_int(); }
+        else if o == "--smooth" { smooth = v.to_int(); }
+        else if o == "--light" { light = v.to_int(); }
+        else if o == "--look" { look = v; }
+        else if o == "--bg" { bg = 0; for q in 0..v.len { i64 ch = v[q]; i64 hv = 0; if ch >= '0' && ch <= '9' { hv = ch - '0'; } else if ch >= 'a' && ch <= 'f' { hv = ch - 'a' + 10; } else if ch >= 'A' && ch <= 'F' { hv = ch - 'A' + 10; } bg = bg * 16 + hv; } }
+        else { wrong_word(o, "-o --angle --sheet --scale --dark --outline --smooth --look --bg --mode --slices"); return 2; }
         i += 2;
     }
     if file.len == 0 { jerr << "pixscli: " << cmd << " needs a file:  pixscli " << cmd << " FILE\n"; return 2; }
@@ -126,6 +470,38 @@ i64 main() {
         return 1;
     }
     Stack s = r.take();
+    if cmd == "render" {
+        if out.len == 0 { jerr << "pixscli: render needs where to write:  pixscli render FILE -o OUT.png\n"; return 2; }
+        if sheet < 1 || sheet > 64 { jerr << "pixscli: --sheet is 1 to 64\n"; return 2; }
+        if smooth < 1 || smooth > 6 { jerr << "pixscli: --smooth is 1 to 6\n"; return 2; }
+        if look != "flat" && look != "hd2d" { jerr << "pixscli: --look is flat or hd2d\n"; return 2; }
+        if scale == 1 { scale = 4; }
+        i64 cell = ((s.w + s.h) * scale + 2 * scale);
+        i64 hgt = cell + s.n * s.layer * scale;
+        Frame pic = Frame::make(cell * sheet, hgt);
+        pic.clear(0);
+        if look == "hd2d" { Fx::background(@pic, bg); }
+        for k in 0..sheet {
+            i64 ang = angle;
+            if sheet > 1 { ang = k * 360 / sheet; }
+            Sprite sp;
+            if light >= 0 {
+                Stack lit_s = Render::lit(@s, ang, light);
+                sp = Render::smooth(@lit_s, ang, scale, dark, smooth);
+            } else {
+                sp = Render::smooth(@s, ang, scale, dark, smooth);
+            }
+            if outline { sp.outline(0x101018ff); }
+            if look == "hd2d" { Fx::shadow(@pic, k * cell + sp.ox, sp.oy, cell / 4, cell / 12 + 1, 55); }
+            sp.draw(@pic, k * cell + sp.ox, sp.oy);
+        }
+        if look == "hd2d" { Fx::background(@pic, bg); Fx::hd2d(@pic); }
+        String png = pic.to_png(1, bg);
+        Result<i64, Error> wr = Fs::write_bytes(out, png);
+        if wr.is_err() { jerr << "pixscli: cannot write " << out << "\n"; return 1; }
+        jout << out << ": " << (cell * sheet) << " x " << hgt << " pixels, " << sheet << " angle(s)\n";
+        return 0;
+    }
     if cmd == "info" {
         i64 lit = 0;
         for z in 0..s.n { for y in 0..s.h { for x in 0..s.w { if s.alpha(z, x, y) != 0 { lit += 1; } } } }

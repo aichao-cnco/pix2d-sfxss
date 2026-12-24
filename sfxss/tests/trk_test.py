@@ -36,7 +36,7 @@ def song(text):
     p = os.path.join(tmp, "s.trk"); open(p, "w").write(text); return run("hash", p)
 base = "inst a: square\n"
 cases = [
- ("inst x: wobble\n", "error line 1: the wave is square, triangle, saw or noise, not wobble"),
+ ("inst x: wobble\n", "error line 1: the wave is square, triangle, saw, sine or noise, not wobble"),
  ("tempo: 5\n", "error line 1: tempo: a whole number from 20 to 400 was expected"),
  ("rate: 100\n", "error line 1: rate: a whole number from 4000 to 48000 was expected"),
  (base + "pattern P:\n  c4 a\n", "error line 0: there is no `order:` line"),

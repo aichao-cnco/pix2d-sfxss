@@ -1,0 +1,25 @@
+// examples/car.jex: the sports car of Make::car, big: lit, four sides, HD-2D; writes docs/images/car.png
+#import <stdlib>
+#import <deflate>
+#import <png>
+#import <pix2d>
+
+fnv main() {
+    Model car = Make::car(0x1f5fd0ff);
+    Frame pic = Frame::make(4 * 240, 170);
+    Fx::background(@pic, 0x7aa6d6);
+    for y in 118..170 { for x in 0..pic.w { pic.set(x, y, 0x5b5f66ff); } }       // the road
+    for k in 0..4 {
+        Frame a = Iso::model(@car, k, 2);
+        Sprite sp;
+        sp.f = a;
+        sp.ox = sp.f.w / 2;
+        sp.oy = sp.f.h - 8;
+        sp.outline(0x101018ff);
+        Fx::shadow(@pic, k * 240 + 120, 130, 52, 12, 60);
+        sp.draw(@pic, k * 240 + 120, 134);
+    }
+    Fx::hd2d(@pic);
+    Result<i64, Error> w = Fs::write_bytes("docs/images/car.png", pic.to_png(2, 0));
+    jout << "docs/images/car.png: " << (pic.w * 2) << " x " << (pic.h * 2) << " pixels\n";
+}
