@@ -26,6 +26,10 @@ i64 count_dots(Sheet^ sh, i64 i) {
     for y in 0..sh^.ch { for x in 0..sh^.cw { if (sh^.f.get(i * sh^.cw + x, y) & 255) != 0 { k += 1; } } }
     return k;
 }
+Sprite dot_sprite(i64 c) { Sprite s; s.f = Frame::make(1, 1); s.f.set(0, 0, c); s.ox = 0; s.oy = 0; return s; }
+
+i64 b2i(bool b) { if b { return 1; } return 0; }
+
 fnv main() {
     Result<Stack, Error> r = Pix2d::from_ascii(ascii4());
     check_true("the ascii stack is read", r.is_ok());
@@ -430,5 +434,178 @@ fnv main() {
     Sheet bb = Anim::bob(@sst, 8, 1, 3, 12);
     check_int("bob: the height is the picture and twice the amplitude (3 up, 3 down)", bb.ch, tt.ch + 6);
     check_int("bob: the dots of the first frame are as many as of the fifth (the object only moves)", count_dots(@bb, 0) - count_dots(@bb, 4), 0);
+    // ---- 0.7.0: a scene with a camera
+    Scene sc = Scene::make();
+    sc.add(dot_sprite(0x00ff00ff), 2, 5);
+    sc.add(dot_sprite(0xff0000ff), 2, 5);
+    Frame pic = sc.draw(8, 8, 0x000000ff);
+    check_int("scene: the same place: the one that came later (red) is on top", pic.get(2, 5), 0xff0000ff);
+    check_int("scene: the empty dot is the background", pic.get(0, 0), 0x000000ff);
+    Scene sc2 = Scene::make();
+    sc2.add(dot_sprite(0xff0000ff), 3, 6);   // in front (larger y)
+    sc2.add(dot_sprite(0x00ff00ff), 3, 2);
+    Frame pic2 = sc2.draw(8, 8, 0);
+    check_int("scene: a sprite further back is drawn first", pic2.get(3, 2), 0x00ff00ff);
+    sc2.cam_x = 1; sc2.cam_y = 2; sc2.zoom = 2;
+    Frame pic3 = sc2.draw(12, 12, 0);
+    check_int("camera: the dot (3, 2) of the world is at ((3-1)*2, (2-2)*2) = (4, 0): green, 2 x 2 dots", pic3.get(5, 1), 0x00ff00ff);
+    check_int("camera: and a dot beside it is the background", pic3.get(6, 0), 0);
+    // ---- 0.7.0: the kinds of the materials of an .mtl (Ke glows, Pm metal, d glass)
+    String obt = "v 0 0 0\nv 4 0 0\nv 0 4 0\nv 0 0 4\nusemtl lamp\nf 1 2 3\nusemtl chrome\nf 1 3 4\nusemtl pane\nf 1 2 4\n";
+    String mt2 = "newmtl lamp\nKd 1 1 0\nKe 1 1 0.5\nnewmtl chrome\nKd 0.5 0.5 0.5\nPm 1\nnewmtl pane\nKd 0.2 0.5 0.9\nd 0.5\n";
+    String[] kn2 = arr(4);
+    i64[] kv2 = arr(4);
+    Obj::mtl_kinds(mt2, kn2, kv2);
+    check_int("mtl kinds: three materials", kn2.len, 3);
+    check_int("mtl kinds: Ke other than black glows (1)", kv2[0], 1);
+    check_int("mtl kinds: Pm 1 is metal (2)", kv2[1], 2);
+    check_int("mtl kinds: d 0.5 is glass (3)", kv2[2], 3);
+    Result<Stack, Error> rob = Obj::to_stack(obt, mt2, 8, false, 1);
+    check_true("mtl kinds: the model is made", rob.is_ok());
+    Stack sob = rob.take();
+    i64 seen_kinds = 0;
+    for z = 0 < sob.n; z++ { for y = 0 < sob.h; y++ { for x = 0 < sob.w; x++ { if sob.alpha(z, x, y) != 0 { seen_kinds = seen_kinds | (1 << sob.kind(z, x, y)); } } } }
+    check_true("mtl kinds: the stack has dots of the kinds 1, 2 and 3 (bits 2, 4 and 8)", (seen_kinds & 14) == 14);
+    // ---- 0.7.0: a normal map: the normal of a dot is given
+    Model nmo = Model::make(3, 3, 3);
+    nmo.set(1, 1, 0, 0xc8c8c8ff);
+    nmo.set_normal(1, 1, 0, 0 - 127, 0, 0);
+    Stack nms = nmo.to_stack(1);
+    Stack nml = Render::lit_smooth(@nms, 0, 0);
+    check_int("normal map: a normal that looks away from the light: 45 percent of 200 = 90", nml.red(0, 1, 1), 90);
+    Model nmo2 = Model::make(3, 3, 3);
+    nmo2.set(1, 1, 0, 0xc8c8c8ff);
+    nmo2.set_normal(1, 1, 0, 127, 0, 0);
+    Stack nms2 = nmo2.to_stack(1);
+    Stack nml2 = Render::lit_smooth(@nms2, 0, 0);
+    check_int("normal map: a normal that looks at the light (45 degrees above, as the light): 45 + 55 * 724 / 1024 = 83 percent of 200 = 166", nml2.red(0, 1, 1), 166);
+    Model nmo3 = Model::make(3, 3, 3);
+    nmo3.set(1, 1, 0, 0xc8c8c8ff);
+    Stack nms3 = nmo3.to_stack(1);
+    Stack nml3 = Render::lit_smooth(@nms3, 0, 0);
+    check_int("normal map: no normal given: the one of the open faces (straight up): 166 as before", nml3.red(0, 1, 1), 166);
+    check_true("normal map: the stack knows its normals", nms.nrm.len == 27 * 3 && nms3.nrm.len == 0);
+    // ---- Iso::turn turns the normals with the model
+    Model tn = Model::make(4, 3, 2);
+    tn.set(1, 0, 0, 0xc8c8c8ff);
+    tn.set_normal(1, 0, 0, 100, 0, 0);
+    Model tn1 = Iso::turn(@tn, 1);
+    i64[] qn = arr(4);
+    qn.push(0); qn.push(0); qn.push(0);
+    check_true("turn: the normal of a quarter turn exists at the new place (h-1-y, x) = (2, 1)", tn1.normal_at(2, 1, 0, @qn[0]));
+    check_int("turn: (100, 0) becomes (0, 100): x", qn[0], 0);
+    check_int("turn: (100, 0) becomes (0, 100): y", qn[1], 100);
+    Model tn2 = Iso::turn(@tn, 2);
+    check_true("turn: a half turn puts the dot at (w-1-x, h-1-y) = (2, 2)", tn2.normal_at(2, 2, 0, @qn[0]));
+    check_int("turn: a half turn: (100, 0) becomes (-100, 0)", qn[0], 0 - 100);
+    Model tn3 = Iso::turn(@tn, 3);
+    check_true("turn: three quarters: the dot at (y, w-1-x) = (0, 2)", tn3.normal_at(0, 2, 0, @qn[0]));
+    check_int("turn: three quarters: (100, 0) becomes (0, -100): y", qn[1], 0 - 100);
+    // ---- 0.8.0: the render cache
+    Model cm = Model::make(3, 3, 3);
+    cm.set(1, 1, 0, 0xc8c8c8ff);
+    cm.set(1, 1, 1, 0x80c880ff);
+    Stack cst = cm.to_stack(1);
+    RenderCache rc = RenderCache::make(3);
+    Sprite^ rc_s1 = rc.get(7, @cst, 0, 2, 100);
+    i64 w1 = rc_s1^.f.w;
+    Sprite^ rc_s2 = rc.get(7, @cst, 0, 2, 100);
+    check_int("cache: the first call renders (1 miss), the second is a hit", rc.misses * 10 + rc.hits, 11);
+    check_int("cache: the sprite of a hit is the same one (the same size)", rc_s2^.f.w, w1);
+    Sprite^ rc_s3 = rc.get(7, @cst, 90, 2, 100);
+    check_int("cache: another angle is a new render (2 misses)", rc.misses, 2);
+    Sprite^ rc_s4 = rc.get(8, @cst, 0, 2, 100);
+    check_int("cache: another id is a new render (3 misses)", rc.misses, 3);
+    Sprite^ rc_s5 = rc.get(9, @cst, 0, 2, 100);
+    check_int("cache: a full cache (3) is emptied, the new one is kept: 4 misses, 0 hits so far after the first hit", rc.misses * 10 + rc.hits, 41);
+    Sprite^ rc_s6 = rc.get(9, @cst, 0, 2, 100);
+    check_int("cache: the one kept after the emptying is a hit", rc.hits, 2);
+    check_true("cache: a rendered sprite has dots", rc_s6^.f.w > 0 && rc_s6^.f.h > 0);
+    // ---- Frame: flip, crop, scale
+    Frame fr = Frame::make(3, 2);
+    for i = 0 < 6; i++ { fr.px[i] = i + 1; }                       // row 0: 1 2 3, row 1: 4 5 6
+    fr.flip_h();
+    check_int("flip_h: row 0 is 3 2 1", fr.px[0] * 100 + fr.px[1] * 10 + fr.px[2], 321);
+    check_int("flip_h: row 1 is 6 5 4", fr.px[3] * 100 + fr.px[4] * 10 + fr.px[5], 654);
+    fr.flip_v();
+    check_int("flip_v: row 0 is now 6 5 4", fr.px[0] * 100 + fr.px[1] * 10 + fr.px[2], 654);
+    check_int("flip_v: row 1 is now 3 2 1", fr.px[3] * 100 + fr.px[4] * 10 + fr.px[5], 321);
+    Frame cr = fr.crop(1, 0, 2, 2);                                // columns 1 and 2: 5 4 / 2 1
+    check_int("crop: 2 x 2 from (1, 0): 5 4 2 1", cr.px[0] * 1000 + cr.px[1] * 100 + cr.px[2] * 10 + cr.px[3], 5421);
+    Frame cr2 = fr.crop(2, 1, 2, 2);                               // only (2, 1) = 1 is inside: the rest is empty
+    check_int("crop: the part outside the picture is empty (0)", cr2.px[0] * 1000 + cr2.px[1] * 100 + cr2.px[2] * 10 + cr2.px[3], 1000);
+    Frame fsc = cr.scale(2);
+    check_int("scale 2: a 4 x 4 picture", fsc.w * 10 + fsc.h, 44);
+    check_int("scale 2: the dot 5 fills (0..1, 0..1) and 4 fills (2..3, 0..1)", fsc.px[0] * 100 + fsc.px[1 + 4] * 10 + fsc.px[2], 554);
+    check_int("scale 2: the last row is 1 1 (the dot 1 twice)", fsc.px[15] , 1);
+    // ---- Frame: swap_color and tint
+    Frame sw = Frame::make(2, 2);
+    sw.px[0] = 0xff0000ff; sw.px[1] = 0x00ff00ff; sw.px[2] = 0xff0000ff; sw.px[3] = 0;
+    i64 swn = sw.swap_color(0xff0000ff, 0x0000ffff);
+    check_int("swap_color: two dots changed", swn, 2);
+    check_int("swap_color: red is blue now", sw.px[0], 0x0000ffff); check_int("swap_color: green stays", sw.px[1], 0x00ff00ff); check_int("swap_color: the second red too", sw.px[2], 0x0000ffff);
+    check_int("swap_color: an empty dot is not touched", sw.px[3], 0);
+    Frame tn5 = Frame::make(2, 1);
+    tn5.px[0] = 0x64c8ffff; tn5.px[1] = 0;
+    tn5.tint(0xffffff, 50);                                          // 100 -> 177, 200 -> 227, 255 -> 255 (the half way to white, whole numbers)
+    check_int("tint 50 percent towards white: 0x64c8ff -> 0xb1e3ff", tn5.px[0], 0xb1e3ffff);
+    check_int("tint: an empty dot stays empty", tn5.px[1], 0);
+    Frame tn6 = Frame::make(1, 1);
+    tn6.px[0] = 0x64c8ffff;
+    tn6.tint(0x000000, 100);
+    check_int("tint 100 percent gives the colour, the alpha stays", tn6.px[0], 0x000000ff);
+    // ---- Frame: drawing
+    Frame dr = Frame::make(9, 9);
+    dr.fill_rect(1, 1, 3, 2, 0xff0000ff);
+    check_int("fill_rect 3 x 2: 6 dots", dr.count(), 6);
+    dr.fill_rect(7, 7, 5, 5, 0x00ff00ff);
+    check_int("fill_rect cut at the edge: the 2 x 2 inside the 9 x 9 picture: 6 + 4 = 10", dr.count(), 10);
+    Frame dl = Frame::make(9, 9);
+    dl.line(0, 0, 4, 4, 0xffffffff);
+    check_int("line (0,0)-(4,4): the diagonal, 5 dots", dl.count(), 5);
+    check_int("line: the corner dot (2,2) is on it", dl.get(2, 2), 0xffffffff);
+    Frame dh = Frame::make(9, 9);
+    dh.line(1, 2, 5, 2, 0xffffffff);
+    check_int("line (1,2)-(5,2): 5 dots", dh.count(), 5);
+    Frame dv = Frame::make(9, 9);
+    dv.line(6, 8, 6, 3, 0xffffffff);
+    check_int("line upwards (6,8)-(6,3): 6 dots, both ends", dv.count() * 10 + b2i(dv.get(6, 8) != 0), 61);
+    Frame dc = Frame::make(9, 9);
+    dc.circle(4, 4, 2, 0xffffffff);
+    check_int("circle of radius 2: 12 dots", dc.count(), 12);
+    check_int("circle: (6,4) is on it and the centre is not", dc.get(6, 4) * 0 + (b2i(dc.get(6, 4) != 0) * 10) + b2i(dc.get(4, 4) != 0), 10);
+    Frame dr2 = Frame::make(9, 9);
+    dr2.rect(1, 1, 4, 3, 0xffffffff);
+    check_int("rect 4 x 3 outline: 4 + 4 + 2 = 10 dots", dr2.count(), 10);
+    Frame bl = Frame::make(9, 9);
+    Frame bsrc = Frame::make(2, 2);
+    bsrc.px[0] = 0xff0000ff; bsrc.px[3] = 0x0000ffff;
+    bl.blit(@bsrc, 7, 7);
+    check_int("blit: the 2 dots of the source, one inside at the corner (7,7) and one at (8,8)", bl.count() * 100 + b2i(bl.get(7, 7) == 0xff0000ff) * 10 + b2i(bl.get(8, 8) == 0x0000ffff), 211);
+    bl.blit(@bsrc, 8, 8);
+    check_int("blit at the edge: only (8,8) is inside: still 2 dots, now red", bl.count() * 10 + b2i(bl.get(8, 8) == 0xff0000ff), 21);
+    // ---- 0.9.0: a .glb (tests/cube.glb, made by tests/make_glb.py: a cube from -1 to 1, 12 triangles, one red material) gives the gl_same stack as the gl_same cube read from an .obj
+    Result<String, Error> glbr = Fs::read_bytes("tests/cube.glb");
+    check_true("glb: the test file is there", glbr.is_ok());
+    String glbt = glbr.take();
+    Result<Stack, Error> gs = Gltf::to_stack(glbt, 6, true, 1);
+    check_true("glb: the stack is made", gs.is_ok());
+    Stack gst = gs.take();
+    String cobj = "v -1 -1 -1\nv 1 -1 -1\nv 1 1 -1\nv -1 1 -1\nv -1 -1 1\nv 1 -1 1\nv 1 1 1\nv -1 1 1\nusemtl m0\nf 1 2 3\nf 1 3 4\nf 5 7 6\nf 5 8 7\nf 1 5 6\nf 1 6 2\nf 4 3 7\nf 4 7 8\nf 1 4 8\nf 1 8 5\nf 2 6 7\nf 2 7 3\n";
+    Result<Stack, Error> gl_os = Obj::to_stack(cobj, "newmtl m0\nKd 0.8 0.2 0.2\n", 6, true, 1);
+    Stack ost = gl_os.take();
+    check_int("glb: the gl_same size as the .obj cube (w * 10000 + h * 100 + n)", gst.w * 10000 + gst.h * 100 + gst.n, ost.w * 10000 + ost.h * 100 + ost.n);
+    i64 gdots = 0; i64 odots = 0; i64 gl_same = 0;
+    for z = 0 < gst.n; z++ { for y = 0 < gst.h; y++ { for x = 0 < gst.w; x++ {
+        if gst.alpha(z, x, y) != 0 { gdots += 1; }
+        if ost.alpha(z, x, y) != 0 { odots += 1; }
+        if gst.rgba(z, x, y) == ost.rgba(z, x, y) { gl_same += 1; }
+    } } }
+    check_int("glb: the gl_same number of dots as the .obj cube", gdots, odots);
+    check_int("glb: every dot has the gl_same colour as in the .obj stack", gl_same, gst.w * gst.h * gst.n);
+    check_true("glb: the cube is solid (more than 100 dots at resolution 6)", gdots > 100);
+        check_int("glb: the red channel of the middle dot: 0.8 as a fixed point number is 52428 / 65536, times 255 cut to a whole number: 203 (the .obj reader does the same)", gst.red(3, 3, 3), 203);
+    Result<Stack, Error> bad = Gltf::to_stack("not a glb at all, just text........", 6, true, 1);
+    check_true("glb: text that is not a .glb is an error, not a crash", bad.is_err());
     if n_bad == 0 { jout << "PASS " << n_run << "/" << n_run << "\n"; } else { jout << n_bad << " of " << n_run << " failed\n"; }
 }

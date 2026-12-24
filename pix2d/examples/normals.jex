@@ -1,0 +1,39 @@
+// examples/normals.jex: a flat disc with a normal map (a dome), lit from four sides, next to the same disc without a map; writes docs/images/normals.png
+#import <stdlib>
+#import <deflate>
+#import <png>
+#import <pix2d>
+
+// a disc of radius 12 in one layer; with `dome` every dot gets the normal of a ball (the vector from the centre, up as it gets nearer to the middle)
+Stack disc(bool dome) {
+    Model m = Model::make(25, 25, 1);
+    for y = 0 < 25; y++ { for x = 0 < 25; x++ {
+        i64 dx = x - 12; i64 dy = y - 12;
+        i64 r2 = dx * dx + dy * dy;
+        if r2 > 144 { continue; }
+        m.set(x, y, 0, 0xd8b070ff);
+        if dome {
+            i64 nz = pix_isqrt(144 - r2) * 127 / 12;
+            m.set_normal(x, y, 0, dx * 127 / 12, dy * 127 / 12, nz);
+        }
+    } }
+    return m.to_stack(1);
+}
+
+fnv main() {
+    Stack flat = disc(false);
+    Stack ball = disc(true);
+    Frame pic = Frame::make(8 * 56, 70);
+    Fx::background(@pic, 0x303848);
+    for k = 0 < 8; k++ {
+        Stack^ src = @flat;
+        if k >= 4 { src = @ball; }
+        Stack lit = Render::lit_smooth(src, 0, (k % 4) * 90);
+        Sprite sp = Render::stack(@lit, 0, 2, 100);
+        sp.ox = sp.f.w / 2;
+        sp.oy = sp.f.h / 2;
+        sp.draw(@pic, k * 56 + 28, 35);
+    }
+    Result<i64, Error> w = Fs::write_bytes("docs/images/normals.png", pic.to_png(3, 0));
+    jout << "docs/images/normals.png: " << (pic.w * 3) << " x " << (pic.h * 3) << " pixels\n";
+}

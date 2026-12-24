@@ -1,0 +1,24 @@
+// examples/pitch_demo.jex: a tone of 440 Hz (1 s), the same an octave up (resample to half the length), an octave down (twice the length), and backwards; writes pitch_demo.wav (8 kHz, 16 bit, mono)
+#import <stdlib>
+#import "sfxcore"
+#import "sfxfx"
+#import "wavio"
+
+i16 src[8000];
+i16 up[4000];
+i16 down[16000];
+i16 all[28000];
+
+fnv main() {
+    Sfx::init(8000);
+    Sfx::tone(0, 6, 440, 80);
+    Sfx::mix((i16^)@src, 8000);
+    Fxa::resample((i16^)@src, 8000, (i16^)@up, 4000);                    // half as long: an octave higher
+    Fxa::resample((i16^)@src, 8000, (i16^)@down, 16000);                 // twice as long: an octave lower
+    for i = 0 < 8000; i++ { all[i] = src[i]; }
+    for i = 0 < 4000; i++ { all[8000 + i] = up[i]; }
+    for i = 0 < 16000; i++ { all[12000 + i] = down[i]; }
+    Fxa::reverse(@all[12000], 16000);                                    // and the low one backwards (@all[12000] is the address of that element)
+    Wavio::write("pitch_demo.wav", (i16^)@all, 28000, 8000);
+    jout << "pitch_demo.wav: 28000 samples (3.5 s), peak " << Fxa::peak((i16^)@all, 28000) << "\n";
+}

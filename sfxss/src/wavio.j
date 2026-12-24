@@ -7,13 +7,17 @@
 struct Wavio {
     static void put32(String s, i64 v) { for i in 0..4 { s.push((char)((v >> (8 * i)) & 255)); } }
     static void put16(String s, i64 v) { for i in 0..2 { s.push((char)((v >> (8 * i)) & 255)); } }
-    static bool write(String path, i16^ samples, i64 n, i64 rate) {
+    static bool write(String path, i16^ samples, i64 n, i64 rate) { return Wavio::write_ch(path, samples, n, rate, 1); }
+    // `frames` frames of `channels` channels (1 or 2), the samples interleaved (left, right, left, right ...): frames * channels numbers
+    static bool write_ch(String path, i16^ samples, i64 frames, i64 rate, i64 channels) {
+        if channels < 1 || channels > 2 { return false; }
+        i64 n = frames * channels;
         i64 fd = Sys::open_write(path.c());
         if fd < 0 { return false; }
         String h = "RIFF";
         Wavio::put32(h, 36 + n * 2);
         h.append("WAVEfmt ");
-        Wavio::put32(h, 16); Wavio::put16(h, 1); Wavio::put16(h, 1); Wavio::put32(h, rate); Wavio::put32(h, rate * 2); Wavio::put16(h, 2); Wavio::put16(h, 16);
+        Wavio::put32(h, 16); Wavio::put16(h, 1); Wavio::put16(h, channels); Wavio::put32(h, rate); Wavio::put32(h, rate * 2 * channels); Wavio::put16(h, 2 * channels); Wavio::put16(h, 16);
         h.append("data");
         Wavio::put32(h, n * 2);
         bool ok = Sys::write(fd, h.c(), h.len) == h.len;

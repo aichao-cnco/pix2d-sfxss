@@ -38,6 +38,57 @@ fnv main() {
     check("normalize: the other one is half", b[9], 10000);
     fill(0); Fxa::normalize((i16^)@b, 16, 20000);
     check("normalize of silence stays silence", b[5], 0);
+    // tremolo: period 8, depth 50: i = 0 gives 100 percent, i = 2 gives 75, i = 4 gives 50, i = 6 gives 75, i = 8 gives 100 again
+    fill(1000); Fxa::tremolo((i16^)@b, 16, 8, 50);
+    check("tremolo i=0", b[0], 1000); check("tremolo i=2", b[2], 750); check("tremolo i=4", b[4], 500); check("tremolo i=6", b[6], 750); check("tremolo i=8", b[8], 1000);
+    fill(1000); Fxa::tremolo((i16^)@b, 16, 8, 0);
+    check("tremolo with depth 0 changes nothing", b[4], 1000);
+    // softclip at 10000: 14000 -> 10000 + 4000 / 4 = 11000; -14000 -> -11000; 5000 stays; 32767 -> 10000 + 22767 / 4 = 15691
+    fill(0); b[0] = 14000; b[1] = 0 - 14000; b[2] = 5000; b[3] = 32767; Fxa::softclip((i16^)@b, 16, 10000);
+    check("softclip 14000", b[0], 11000); check("softclip -14000", b[1], 0 - 11000); check("softclip under the threshold", b[2], 5000); check("softclip 32767", b[3], 15691);
+    // bitcrush: 8 bits keeps the top 8: 4660 (0x1234) -> 4608 (0x1200); -1 -> -256; 1 bit keeps the sign: 20000 -> 0, -20000 -> -32768; 16 bits changes nothing
+    fill(0); b[0] = 4660; b[1] = 0 - 1; Fxa::bitcrush((i16^)@b, 16, 8);
+    check("bitcrush 8 bits: 4660 -> 4608", b[0], 4608); check("bitcrush 8 bits: -1 -> -256", b[1], 0 - 256);
+    fill(0); b[0] = 20000; b[1] = 0 - 20000; Fxa::bitcrush((i16^)@b, 16, 1);
+    check("bitcrush 1 bit: 20000 -> 0", b[0], 0); check("bitcrush 1 bit: -20000 -> -32768", b[1], 0 - 32768);
+    fill(1234); Fxa::bitcrush((i16^)@b, 16, 16);
+    check("bitcrush 16 bits changes nothing", b[5], 1234);
+    // downsample by 4 of 0, 10, 20 ... 150: the first of each four is held
+    for i = 0 < 16; i++ { b[i] = (i16)(i * 10); }
+    Fxa::downsample((i16^)@b, 16, 4);
+    check("downsample: sample 3 is the held sample 0", b[3], 0); check("downsample: sample 4 starts a new hold (40)", b[4], 40); check("downsample: sample 7 is 40", b[7], 40); check("downsample: sample 15 is 120", b[15], 120);
+    // reverse: 0 1 2 ... 15 -> 15 14 ... 0
+    for i = 0 < 16; i++ { b[i] = (i16)i; }
+    Fxa::reverse((i16^)@b, 16);
+    check("reverse: the first is 15", b[0], 15); check("reverse: the last is 0", b[15], 0); check("reverse: the middle (7 <-> 8)", b[7] * 100 + b[8], 807);
+    // mix_into: 1000 + 500 * 50 / 100 = 1250; clipping at 32767
+    i16 c[16];
+    for i = 0 < 16; i++ { b[i] = 1000; c[i] = 500; }
+    Fxa::mix_into((i16^)@b, (i16^)@c, 16, 50);
+    check("mix_into: 1000 + 250", b[3], 1250);
+    for i = 0 < 16; i++ { b[i] = 32000; c[i] = 4000; }
+    Fxa::mix_into((i16^)@b, (i16^)@c, 16, 100);
+    check("mix_into clips at 32767", b[0], 32767);
+    // resample 0 100 200 300 (4 samples) to 7: 0 50 100 150 200 250 300; to 2: 0 300; to 4: unchanged
+    i16 r4[4]; i16 r7[7]; i16 r2[2];
+    r4[0] = 0; r4[1] = 100; r4[2] = 200; r4[3] = 300;
+    Fxa::resample((i16^)@r4, 4, (i16^)@r7, 7);
+    check("resample 4 -> 7: the half steps", r7[1] * 1000 + r7[3], 50150); check("resample 4 -> 7: the end is 300", r7[6], 300); check("resample 4 -> 7: 250 at index 5", r7[5], 250);
+    Fxa::resample((i16^)@r4, 4, (i16^)@r2, 2);
+    check("resample 4 -> 2: the ends 0 and 300", r2[0] * 1000 + r2[1], 300);
+    // reverb: an impulse of 1000 at 0, lines of 4, 6 and 10 samples, feedback 50, mix 100. The lines: 500 at 4, 250 at 8, 125 at 12 / 500 at 6, 250 at 12 / 500 at 10 (the average of three, whole division)
+    i16 rv[32];
+    for i = 0 < 32; i++ { rv[i] = 0; }
+    rv[0] = 1000;
+    Fxa::reverb((i16^)@rv, 32, 4, 6, 10, 50, 100);
+    check("reverb: the dry impulse stays", rv[0], 1000);
+    check("reverb: nothing before the first line (sample 3)", rv[3], 0);
+    check("reverb: sample 4 = 500 / 3 = 166", rv[4], 166);
+    check("reverb: sample 6 = 166", rv[6], 166);
+    check("reverb: sample 8 = 250 / 3 = 83", rv[8], 83);
+    check("reverb: sample 10 = 166", rv[10], 166);
+    check("reverb: sample 12 = (125 + 250) / 3 = 125", rv[12], 125);
+    check("reverb: a sample between the lines (5) is silent", rv[5], 0);
     if n_bad == 0 { jout << "PASS " << n_run << "/" << n_run << "\n"; }
     else { jout << n_bad << " of " << n_run << " failed\n"; }
 }

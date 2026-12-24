@@ -1,0 +1,21 @@
+// examples/reverb_demo.jex: a short note (0.25 s of a 330 Hz sine, fading out), dry and then in a room (Fxa::reverb); writes reverb_demo.wav (8 kHz, 16 bit, mono): 3 s dry, 3 s with the room
+#import <stdlib>
+#import "sfxcore"
+#import "sfxfx"
+#import "wavio"
+
+i16 dry[24000];
+i16 wet[24000];
+i16 all[48000];
+
+fnv main() {
+    Sfx::init(8000);
+    Sfx::tone(0, 6, 330, 90);
+    Sfx::mix((i16^)@dry, 2000);                                  // the note: the first 2000 samples (0.25 s), the rest is silence
+    Fxa::fade((i16^)@dry, 2000, 100, 0);
+    for i = 0 < 24000; i++ { wet[i] = dry[i]; }
+    Fxa::reverb((i16^)@wet, 24000, 1117, 1493, 1931, 78, 90);    // three lines: 0.14 s, 0.19 s, 0.24 s
+    for i = 0 < 24000; i++ { all[i] = dry[i]; all[24000 + i] = wet[i]; }
+    Wavio::write("reverb_demo.wav", (i16^)@all, 48000, 8000);
+    jout << "reverb_demo.wav: 6 s; peak of the dry part after 1 s: " << Fxa::peak(@dry[8000], 16000) << ", with the room: " << Fxa::peak(@wet[8000], 16000) << "\n";
+}

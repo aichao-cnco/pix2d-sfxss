@@ -1,0 +1,31 @@
+// examples/cache_bench.jex MODE: draws a field of 400 trees 25 times (10,000 sprites of 4 kinds at 8 angles); MODE plain renders each one, cached uses RenderCache
+#import <stdlib>
+#import <pix2d>
+
+fnv main() {
+    String[] a = Env::args();
+    bool cached = a.len > 1 && a[1] == "cached";
+    Model t = Make::tree(0x3a8a3aff);
+    Stack st = t.to_stack(1);
+    RenderCache rc = RenderCache::make(64);
+    Frame pic = Frame::make(400, 300);
+    pic.clear(0);
+    i64 sum = 0;
+    for round = 0 < 25; round++ {
+        for k = 0 < 400; k++ {
+            i64 angle = (k % 8) * 45;
+            i64 x = (k * 37) % 380 + 10;
+            i64 y = (k * 53) % 280 + 10;
+            if cached {
+                Sprite^ sp = rc.get(1, @st, angle, 2, 100);
+                sp^.draw(@pic, x, y);
+            } else {
+                Sprite sp = Render::stack(@st, angle, 2, 100);
+                sp.draw(@pic, x, y);
+                sp.free();
+            }
+        }
+    }
+    for i = 0 < pic.w * pic.h; i++ { if (pic.px[i] & 255) != 0 { sum += 1; } }
+    jout << a.len << " dots=" << sum << " hits=" << rc.hits << " misses=" << rc.misses << "\n";
+}

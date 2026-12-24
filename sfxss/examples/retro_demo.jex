@@ -1,0 +1,22 @@
+// examples/retro_demo.jex: an arpeggio (A minor: 220, 262, 330, 440 Hz, a quarter second each, twice) played as an old computer would: 6 bits, a quarter of the sample rate; writes retro_demo.wav (8 kHz, 16 bit, mono)
+#import <stdlib>
+#import "sfxcore"
+#import "sfxfx"
+#import "wavio"
+
+i16 buf[16000];
+
+fnv main() {
+    Sfx::init(8000);
+    i64 notes[4] = {220, 262, 330, 440};
+    for part = 0 < 8; part++ {
+        Sfx::stop(0);
+        Sfx::tone(0, 1, notes[part % 4], 80);              // a square wave
+        Sfx::mix(@buf[part * 2000], 2000);                 // a quarter of a second (the address of the element: a pointer plus a number counts bytes)
+    }
+    Fxa::fade((i16^)@buf, 16000, 100, 30);             // the fade first: after the crushing the samples must not be scaled again
+    Fxa::downsample((i16^)@buf, 16000, 4);
+    Fxa::bitcrush((i16^)@buf, 16000, 6);
+    Wavio::write("retro_demo.wav", (i16^)@buf, 16000, 8000);
+    jout << "retro_demo.wav: 16000 samples, peak " << Fxa::peak((i16^)@buf, 16000) << "\n";
+}

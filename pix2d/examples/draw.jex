@@ -1,0 +1,28 @@
+// examples/draw.jex: a small picture drawn with the plain tools of Frame (fill_rect, rect, line, circle, blit); writes docs/images/draw.png
+#import <stdlib>
+#import <deflate>
+#import <png>
+#import <pix2d>
+
+// the drawing tools take 0xRRGGBBAA (the last byte is the alpha: 255 = a dot that is there); px() makes it from 0xRRGGBB
+i64 px(i64 rgb) { return (rgb << 8) | 255; }
+
+fnv main() {
+    Frame pic = Frame::make(64, 40);
+    Fx::background(@pic, 0x6fa8dc);
+    pic.fill_rect(0, 30, 64, 10, px(0x4a8a3a));                      // the grass
+    pic.fill_rect(10, 18, 20, 12, px(0xd9b38c));                     // the walls of a house
+    pic.rect(10, 18, 20, 12, px(0x5a3a22));
+    pic.fill_rect(15, 22, 4, 8, px(0x7a4a2a));                       // the door
+    pic.fill_rect(22, 21, 5, 5, px(0xbfe6ff));                       // the window
+    pic.rect(22, 21, 5, 5, px(0x5a3a22));
+    for i = 0 < 11; i++ { pic.line(9 + i, 18 - i, 20, 8, px(0xa03030)); pic.line(31 - i, 18 - i, 20, 8, px(0xa03030)); }   // the roof
+    for r = 1 < 6; r++ { pic.circle(50, 9, r, px(0xffd93a)); }       // the sun (rings)
+    Frame tree = Frame::make(9, 12);
+    tree.fill_rect(4, 7, 1, 5, px(0x6b4423));
+    for r = 1 < 5; r++ { tree.circle(4, 4, r, px(0x2f7a2f)); }
+    pic.blit(@tree, 40, 20);
+    pic.blit(@tree, 52, 22);
+    Fs::write_bytes("docs/images/draw.png", pic.to_png(6, 0));
+    jout << "docs/images/draw.png: " << (pic.w * 6) << " x " << (pic.h * 6) << " pixels, " << pic.count() << " dots\n";
+}

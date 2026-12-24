@@ -1,0 +1,9 @@
+title: a sine scale
+tempo: 120
+inst sn: sine vol=80 env=2,40,70,60
+pattern P:
+  c4 sn
+  e4 sn
+  g4 sn
+  off
+order: P

@@ -1,0 +1,27 @@
+// examples/recolor.jex: the same car in four colours with Frame::tint (the sprite is drawn once, the copies are tinted); writes docs/images/recolor.png
+#import <stdlib>
+#import <deflate>
+#import <png>
+#import <pix2d>
+
+fnv main() {
+    Model car = Make::car(0x1f5fd0ff);
+    Frame base = Iso::model(@car, 1, 2);
+    Frame pic = Frame::make(4 * 130, 110);
+    Fx::background(@pic, 0x7aa6d6);
+    for y = 80 < 110; y++ { for x = 0 < pic.w; x++ { pic.set(x, y, 0x5b5f66ff); } }
+    i64[] colours = arr(4);
+    colours.push(0);  colours.push(0xe03020); colours.push(0x30c040); colours.push(0xf0c020);
+    for k = 0 < 4; k++ {
+        Frame c = base.crop(0, 0, base.w, base.h);                   // a copy
+        if k > 0 { c.tint(colours[k], 55); }
+        Sprite sp;
+        sp.f = c;
+        sp.ox = sp.f.w / 2;
+        sp.oy = sp.f.h - 6;
+        sp.outline(0x101018ff);
+        sp.draw(@pic, k * 130 + 65, 88);
+    }
+    Fs::write_bytes("docs/images/recolor.png", pic.to_png(3, 0));
+    jout << "docs/images/recolor.png: " << (pic.w * 3) << " x " << (pic.h * 3) << " pixels\n";
+}

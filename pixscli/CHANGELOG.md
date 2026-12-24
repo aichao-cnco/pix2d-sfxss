@@ -1,6 +1,20 @@
 # Changelog of pixscli
 
 ## Unreleased
+* **Added: `.glb` (glTF binary) models** in `info`, `render`, `show`, `spin`, `convert` and `view` (`load_stack` calls `Gltf::to_stack` of pix2d: positions, indices and the base colour of the materials; the transforms of the nodes, textures, skins and animations are not read).
+* **Added: 2 checks in `test.sh`** (the cube `tests/cube.glb` of pix2d gives `6 x 6 x 6 (216 dots` with `--resolution 6 --fill`, the same as the .obj cube; `info` of it says `32 x 32 x 32`).
+
+## Unreleased
+* **Added: `pixscli draw -o OUT.png --size WxH [--bg RRGGBB] [--fill ...] [--rect ...] [--line ...] [--circle ...] [--scale K]`**: a picture drawn dot by dot with the new drawing tools of pix2d (`Frame::fill_rect`, `rect`, `line`, `circle`); the shapes are drawn in the order of the flags, a flag can be given many times, colours are hex; it says how many dots differ from the background.
+* **Added: 8 checks in `test.sh`** (a 3 x 2 fill is 6 dots; a diagonal (5) and a circle of radius 2 (12) are 17 dots; a rect 4 x 3 outline is 10 dots and `--scale 3` gives 27 x 27; the same flags give the same file; `--fill` before `--size` and a circle with 3 values are exit 2). A first version of the check drew a white line on the default white background and counted 12 dots instead of 17: the test now sets `--bg 000000`.
+
+## Unreleased
+* **Added: `pixscli transform ... [--tint RRGGBB,PCT] [--swap RRGGBB,RRGGBB]`**: recolour a picture (made with `Frame::tint` and `Frame::swap_color` of pix2d; the order is swap, tint, flip, crop, scale); `--swap` tells how many dots it changed.
+* **Added: 4 checks in `test.sh`** (a red 56 x 68 picture swapped to green reports `swap: 3808 dots changed`; swapping back gives the red file byte for byte; `--tint ...,0` changes nothing; `--tint` without a percent is exit 2).
+* **Added: `pixscli transform FILE -o OUT.png [--flip-h] [--flip-v] [--crop X,Y,W,H] [--scale K]`**: mirrors, cuts and enlarges a PNG or JPEG picture (no new colours; the order is flip, crop, scale; K = 1..16), made with the new `Frame::flip_h`, `flip_v`, `crop`, `scale` of pix2d. Measured: 56 x 68 with `--scale 2` gives 112 x 136, `--crop 5,5,20,10` gives 20 x 10.
+* **Added: 8 checks in `test.sh`** (the two sizes, two `--flip-h` give the picture back byte for byte, one `--flip-h` changes it, `--scale 99` is exit 2).
+
+## Unreleased
 * **Added: `pixscli sheet FILE -o OUT.png [--frames N] [--scale N] [--fps N] [--bob AMP]`**: an animation sheet (the model turning once round, or going up and down by AMP dots with `--bob`) in N frames side by side, and `OUT.sheet.json` (`pix2d-sheet/1`: the cell, the frames, the speed); made with `Anim::turntable` / `Anim::bob` of pix2d 0.6. Measured: the disc, 6 frames of 42 x 51; with `--bob 4` 8 frames of 42 x 59.
 * **Added: 6 checks in `test.sh`** for it (the report, the manifest, the PNG sizes 252 x 51 and 168 x 57, exit 2 for 99 frames).
 

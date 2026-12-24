@@ -38,6 +38,109 @@ struct Frame {
         for i in 0..(w * h) { f.px.push(0); }
         return f;
     }
+    // every dot of the colour `from` (0xRRGGBBAA, alpha included) becomes `to`: a recoloured enemy from the same sprite; the number of dots changed
+    i64 swap_color(self, i64 from, i64 to) {
+        i64 k = 0;
+        for i = 0 < self.w * self.h; i++ { if self.px[i] == from { self.px[i] = to; k += 1; } }
+        return k;
+    }
+    // every dot that is not empty moves pct percent of the way to the colour rgb (0xRRGGBB): 0 changes nothing, 100 gives the colour; the alpha stays
+    void tint(self, i64 rgb, i64 pct) {
+        if pct < 0 { pct = 0; }
+        if pct > 100 { pct = 100; }
+        i64 tr = (rgb >> 16) & 255; i64 tg = (rgb >> 8) & 255; i64 tb = rgb & 255;
+        for i = 0 < self.w * self.h; i++ {
+            i64 c = self.px[i];
+            if (c & 255) == 0 { continue; }
+            i64 r = (c >> 24) & 255; i64 g = (c >> 16) & 255; i64 b = (c >> 8) & 255;
+            r = r + (tr - r) * pct / 100; g = g + (tg - g) * pct / 100; b = b + (tb - b) * pct / 100;
+            self.px[i] = (r << 24) | (g << 16) | (b << 8) | (c & 255);
+        }
+    }
+    // drawing: a filled rectangle (the part outside the picture is cut)
+    void fill_rect(self, i64 x, i64 y, i64 w, i64 h, i64 color) {
+        for yy = y < y + h; yy++ { for xx = x < x + w; xx++ { self.set(xx, yy, color); } }
+    }
+    // the outline of a rectangle, one dot wide
+    void rect(self, i64 x, i64 y, i64 w, i64 h, i64 color) {
+        if w < 1 || h < 1 { return; }
+        for xx = x < x + w; xx++ { self.set(xx, y, color); self.set(xx, y + h - 1, color); }
+        for yy = y < y + h; yy++ { self.set(x, yy, color); self.set(x + w - 1, yy, color); }
+    }
+    // a line of one dot between two dots (Bresenham: whole numbers, both ends included)
+    void line(self, i64 x0, i64 y0, i64 x1, i64 y1, i64 color) {
+        i64 dx = x1 - x0; if dx < 0 { dx = 0 - dx; }
+        i64 dy = y1 - y0; if dy < 0 { dy = 0 - dy; }
+        i64 sx = 1; if x0 > x1 { sx = 0 - 1; }
+        i64 sy = 1; if y0 > y1 { sy = 0 - 1; }
+        i64 err = dx - dy;
+        while true {
+            self.set(x0, y0, color);
+            if x0 == x1 && y0 == y1 { break; }
+            i64 e2 = 2 * err;
+            if e2 > 0 - dy { err -= dy; x0 += sx; }
+            if e2 < dx { err += dx; y0 += sy; }
+        }
+    }
+    // the outline of a circle (the midpoint algorithm: whole numbers)
+    void circle(self, i64 cx, i64 cy, i64 r, i64 color) {
+        if r < 0 { return; }
+        i64 x = r; i64 y = 0; i64 err = 1 - r;
+        while x >= y {
+            self.set(cx + x, cy + y, color); self.set(cx - x, cy + y, color); self.set(cx + x, cy - y, color); self.set(cx - x, cy - y, color);
+            self.set(cx + y, cy + x, color); self.set(cx - y, cy + x, color); self.set(cx + y, cy - x, color); self.set(cx - y, cy - x, color);
+            y += 1;
+            if err < 0 { err += 2 * y + 1; } else { x -= 1; err += 2 * (y - x) + 1; }
+        }
+    }
+    // the dots of `src` that are not empty are put on this picture with the top left at (x, y)
+    void blit(self, Frame^ src, i64 x, i64 y) {
+        for sy = 0 < src^.h; sy++ { for sx = 0 < src^.w; sx++ {
+            i64 c = src^.px[sy * src^.w + sx];
+            if (c & 255) != 0 { self.set(x + sx, y + sy, c); }
+        } }
+    }
+    // how many dots are not empty
+    i64 count(self) { i64 k = 0; for i = 0 < self.w * self.h; i++ { if (self.px[i] & 255) != 0 { k += 1; } } return k; }
+    // the picture mirrored left to right, in place
+    void flip_h(self) {
+        for y = 0 < self.h; y++ {
+            for x = 0 < self.w / 2; x++ {
+                i64 a = self.px[y * self.w + x];
+                self.px[y * self.w + x] = self.px[y * self.w + self.w - 1 - x];
+                self.px[y * self.w + self.w - 1 - x] = a;
+            }
+        }
+    }
+    // the picture mirrored top to bottom, in place
+    void flip_v(self) {
+        for y = 0 < self.h / 2; y++ {
+            for x = 0 < self.w; x++ {
+                i64 a = self.px[y * self.w + x];
+                self.px[y * self.w + x] = self.px[(self.h - 1 - y) * self.w + x];
+                self.px[(self.h - 1 - y) * self.w + x] = a;
+            }
+        }
+    }
+    // a part of the picture as a new one (what is outside the picture is empty)
+    Frame crop(self, i64 x0, i64 y0, i64 w, i64 h) {
+        Frame f = Frame::make(w, h);
+        for y = 0 < h; y++ {
+            for x = 0 < w; x++ {
+                i64 sx = x0 + x; i64 sy = y0 + y;
+                if sx >= 0 && sy >= 0 && sx < self.w && sy < self.h { f.px[y * w + x] = self.px[sy * self.w + sx]; }
+            }
+        }
+        return f;
+    }
+    // every dot k x k dots (the nearest neighbour: no new colours; k = 1 .. 16)
+    Frame scale(self, i64 k) {
+        if k < 1 { k = 1; }
+        if k > 16 { k = 16; }
+        Frame f = Frame::make(self.w * k, self.h * k);
+        for y = 0 < f.h; y++ { for x = 0 < f.w; x++ { f.px[y * f.w + x] = self.px[(y / k) * self.w + x / k]; } }
+        return f;
+    }
     void free(self) { self.px.free(); }
     // the picture as text for a terminal: one character per dot by its brightness; `ramp` goes from dark to bright (for example " .:-=+*#%@"); an empty dot is a blank
     String to_ascii(self, String ramp) {
@@ -155,6 +258,7 @@ struct Stack {
     i64 n;
     i64 layer;                  // how many dots one slice goes up when drawn
     String px;                  // w * h * n * 4 bytes: slice 0 first, each slice row by row from the top; red, green, blue, alpha
+    String nrm;                 // "" (the normals come from the open faces) or 3 bytes for each dot (x, y, z of the normal, each +128): a dot with 0 0 0 has no normal of its own
     String mat;                 // "" (every dot is matte) or w * h * n bytes: the material of each dot (0 matte, 1 emissive, 2 metal, 3 glass), see Render::lit
 
     void free(self) { self.px.free(); }
@@ -162,6 +266,15 @@ struct Stack {
     i64 green(self, i64 z, i64 x, i64 y) { return self.px[((z * self.h + y) * self.w + x) * 4 + 1] & 255; }
     i64 blue(self, i64 z, i64 x, i64 y) { return self.px[((z * self.h + y) * self.w + x) * 4 + 2] & 255; }
     i64 alpha(self, i64 z, i64 x, i64 y) { return self.px[((z * self.h + y) * self.w + x) * 4 + 3] & 255; }
+    // the normal given for the dot (nx, ny, nz in -127..127), or false when it has none
+    bool normal_of(self, i64 z, i64 x, i64 y, i64^ out) {
+        if self.nrm.len == 0 { return false; }
+        i64 at = ((z * self.h + y) * self.w + x) * 3;
+        i64 a = (self.nrm[at] & 255) - 128; i64 b = (self.nrm[at + 1] & 255) - 128; i64 c = (self.nrm[at + 2] & 255) - 128;
+        if a == 0 && b == 0 && c == 0 { return false; }
+        out[0] = a; out[1] = b; out[2] = c;
+        return true;
+    }
     // the material of the dot: 0 matte, 1 emissive (glows), 2 metal (a bright spot where it faces the light), 3 glass
     i64 kind(self, i64 z, i64 x, i64 y) {
         if self.mat.len == 0 { return 0; }
@@ -293,6 +406,7 @@ struct Render {
     static Stack lit(Stack^ s, i64 angle, i64 la) {
         Stack r;
         r.mat = "";
+        r.nrm = "";
         r.w = s^.w; r.h = s^.h; r.n = s^.n; r.layer = s^.layer;
         r.px = "";
         i64 cs = pix_cos(angle);
@@ -348,8 +462,10 @@ struct Render {
     static Stack lit_smooth(Stack^ s, i64 angle, i64 la) {
         Stack r;
         r.mat = "";
+        r.nrm = "";
         r.w = s^.w; r.h = s^.h; r.n = s^.n; r.layer = s^.layer;
         r.mat = s^.mat + "";
+        r.nrm = s^.nrm + "";
         r.px = "";
         i64 cs = pix_cos(angle);
         i64 sn = pix_sin(angle);
@@ -375,6 +491,10 @@ struct Render {
                         if !open { open = s^.alpha(z, qx, qy) == 0; }
                         if open { nx += dx; ny += dy; }
                     }
+                    i64[] own = arr(4);
+                    own.push(0); own.push(0); own.push(0);
+                    if s^.normal_of(z, x, y, @own[0]) { nx = own[0]; ny = own[1]; nz = own[2]; }
+                    own.free();
                     i64 pct = 45;
                     i64 dot = 0;
                     i64 len2 = nx * nx + ny * ny + nz * nz;
@@ -678,6 +798,7 @@ struct Pix2d {
         if n < 1 || im.w % n != 0 { return Result<Stack, Error>::Err(Error::make(ErrorKind::Invalid, "pix2d: the width of the strip is not a whole number of slices")); }
         Stack s;
         s.mat = "";
+        s.nrm = "";
         s.w = im.w / n;
         s.h = im.h;
         s.n = n;
@@ -748,6 +869,7 @@ struct Pix2d {
         }
         Stack st;
         st.mat = "";
+        st.nrm = "";
         st.w = sx;
         st.h = sy;
         st.n = sz;
@@ -767,6 +889,7 @@ struct Pix2d {
         i64[] pal_col = arr(8);              // their colours 0xRRGGBBAA
         Stack s;
         s.mat = "";
+        s.nrm = "";
         s.px = "";
         bool header = false;
         bool in_pal = false;
@@ -874,6 +997,7 @@ struct Model {
     i64 h;
     i64 n;
     i64[] c;
+    i64[] nm;                   // the normal of each dot (3 numbers each, -127..127; 0 0 0: none); made by the first call of set_normal
     i64[] mk;                   // the material of each dot (0 matte, 1 emissive, 2 metal, 3 glass); made by the first call of set_kind / box_kind
 
     static Model make(i64 w, i64 h, i64 n) {
@@ -882,6 +1006,7 @@ struct Model {
         m.c = arr(w * h * n + 1);
         for i in 0..(w * h * n) { m.c.push(0); }
         m.mk = arr(1);
+        m.nm = arr(1);
         return m;
     }
     void free(self) { self.c.free(); }
@@ -916,6 +1041,13 @@ struct Model {
         }
     }
     // the dots that are lit become empty inside the box (to cut a window or a hole)
+    // the normal of a dot (a normal map): a vector that need not be of length 1 (nx, ny, nz up to 127); lit_smooth uses it in place of the one of the open faces
+    void set_normal(self, i64 x, i64 y, i64 z, i64 nx, i64 ny, i64 nz) {
+        if x < 0 || y < 0 || z < 0 || x >= self.w || y >= self.h || z >= self.n { return; }
+        if self.nm.len == 0 { self.nm = arr(self.w * self.h * self.n * 3 + 1); for q = 0 < self.w * self.h * self.n * 3; q++ { self.nm.push(0); } }
+        i64 at = ((z * self.h + y) * self.w + x) * 3;
+        self.nm[at] = nx; self.nm[at + 1] = ny; self.nm[at + 2] = nz;
+    }
     void clear_box(self, i64 x0, i64 y0, i64 z0, i64 x1, i64 y1, i64 z1) { self.box(x0, y0, z0, x1, y1, z1, 0); }
     // the material of the dots of a block that are there now (see Stack::kind)
     void box_kind(self, i64 x0, i64 y0, i64 z0, i64 x1, i64 y1, i64 z1, i64 kind) {
@@ -925,6 +1057,14 @@ struct Model {
             self.mk[(z * self.h + y) * self.w + x] = kind;
         } } }
     }
+    // the normal given for the dot (nx, ny, nz), or false when it has none
+    bool normal_at(self, i64 x, i64 y, i64 z, i64^ out) {
+        if self.nm.len == 0 || x < 0 || y < 0 || z < 0 || x >= self.w || y >= self.h || z >= self.n { return false; }
+        i64 at = ((z * self.h + y) * self.w + x) * 3;
+        if self.nm[at] == 0 && self.nm[at + 1] == 0 && self.nm[at + 2] == 0 { return false; }
+        out[0] = self.nm[at]; out[1] = self.nm[at + 1]; out[2] = self.nm[at + 2];
+        return true;
+    }
     i64 kind(self, i64 x, i64 y, i64 z) {
         if self.mk.len == 0 || x < 0 || y < 0 || z < 0 || x >= self.w || y >= self.h || z >= self.n { return 0; }
         return self.mk[(z * self.h + y) * self.w + x];
@@ -933,9 +1073,12 @@ struct Model {
     Stack to_stack(self, i64 layer) {
         Stack s;
         s.mat = "";
+        s.nrm = "";
         s.w = self.w; s.h = self.h; s.n = self.n; s.layer = layer;
         s.px = "";
         s.mat = "";
+        s.nrm = "";
+        if self.nm.len > 0 { for q = 0 < self.nm.len; q++ { s.nrm.push((char)(self.nm[q] + 128)); } }
         if self.mk.len > 0 { for q in 0..self.mk.len { s.mat.push((char)self.mk[q]); } }
         for i in 0..self.c.len {
             i64 c = self.c[i];
@@ -1030,6 +1173,14 @@ struct Iso {
             if q == 1 { r.set(m^.h - 1 - y, x, z, c); if kd != 0 { r.box_kind(m^.h - 1 - y, x, z, m^.h - y, x + 1, z + 1, kd); } }
             else if q == 2 { r.set(m^.w - 1 - x, m^.h - 1 - y, z, c); if kd != 0 { r.box_kind(m^.w - 1 - x, m^.h - 1 - y, z, m^.w - x, m^.h - y, z + 1, kd); } }
             else { r.set(y, m^.w - 1 - x, z, c); if kd != 0 { r.box_kind(y, m^.w - 1 - x, z, y + 1, m^.w - x, z + 1, kd); } }
+            i64[] nv = arr(4);
+            nv.push(0); nv.push(0); nv.push(0);
+            if m^.normal_at(x, y, z, @nv[0]) {                              // the normal turns with the model: (dx, dy) -> (-dy, dx), (-dx, -dy), (dy, -dx)
+                if q == 1 { r.set_normal(m^.h - 1 - y, x, z, 0 - nv[1], nv[0], nv[2]); }
+                else if q == 2 { r.set_normal(m^.w - 1 - x, m^.h - 1 - y, z, 0 - nv[0], 0 - nv[1], nv[2]); }
+                else { r.set_normal(y, m^.w - 1 - x, z, nv[1], 0 - nv[0], nv[2]); }
+            }
+            nv.free();
         } } }
         return r;
     }
@@ -1244,6 +1395,95 @@ struct Anim {
     }
 }
 
+// ---- 0.7.0: a scene: sprites placed on a plane, drawn from the back to the front (the smaller y first), seen through a camera (a shift and a whole zoom).
+struct Scene {
+    Sprite[] items;
+    i64[] xs;
+    i64[] ys;
+    i64 cam_x;                  // the camera: the dot of the world that is at the left edge of the picture
+    i64 cam_y;
+    i64 zoom;                   // 1, 2, 3 ...: every dot of the world is zoom x zoom dots of the picture
+    static Scene make() {
+        Scene sc;
+        sc.items = arr(4);
+        sc.xs = arr(4);
+        sc.ys = arr(4);
+        sc.cam_x = 0; sc.cam_y = 0; sc.zoom = 1;
+        return sc;
+    }
+    // a sprite standing with its foot at (x, y) of the world
+    void add(self, Sprite sp, i64 x, i64 y) {
+        self.items.push(sp);
+        self.xs.push(x);
+        self.ys.push(y);
+    }
+    // the picture w x h: sorted by y (a stable order for equal y), each sprite with its foot at the place seen by the camera
+    Frame draw(self, i64 w, i64 h, i64 bg) {
+        Frame f = Frame::make(w, h);
+        for i in 0..(w * h) { f.px[i] = bg; }
+        i64[] order = arr(self.items.len + 1);
+        for i in 0..self.items.len { order.push(i); }
+        for i = 1 < order.len; i++ {                                   // insertion sort by y, stable
+            i64 cur = order[i];
+            i64 j = i - 1;
+            while j >= 0 && self.ys[order[j]] > self.ys[cur] { order[j + 1] = order[j]; j -= 1; }
+            order[j + 1] = cur;
+        }
+        for k = 0 < order.len; k++ {
+            i64 q = order[k];
+            i64 fx = (self.xs[q] - self.cam_x) * self.zoom;
+            i64 fy = (self.ys[q] - self.cam_y) * self.zoom;
+            for sy = 0 < self.items[q].f.h; sy++ {
+                for sx = 0 < self.items[q].f.w; sx++ {
+                    i64 c = self.items[q].f.px[sy * self.items[q].f.w + sx];
+                    if (c & 255) == 0 { continue; }
+                    i64 px0 = fx + (sx - self.items[q].ox) * self.zoom;
+                    i64 py0 = fy + (sy - self.items[q].oy) * self.zoom;
+                    for zy = 0 < self.zoom; zy++ { for zx = 0 < self.zoom; zx++ { f.set(px0 + zx, py0 + zy, c); } }
+                }
+            }
+        }
+        order.free();
+        return f;
+    }
+}
+
+// ---- 0.8.0: a render cache. Drawing the same stack at the same angle and scale again and again (a field of trees, a row of enemies) renders it once: the sprite is kept under
+// the key (id of the stack, angle, scale, dark); `id` is the number that the caller gives to the stack (it must change when the stack changes). A full cache is emptied (simple, and
+// the cost is one more render of what is still used).
+struct RenderCache {
+    Sprite[] items;
+    i64[] keys;
+    i64 cap;
+    i64 hits;
+    i64 misses;
+    static RenderCache make(i64 cap) {
+        RenderCache c;
+        c.items = arr(4);
+        c.keys = arr(4);
+        c.cap = cap;
+        c.hits = 0;
+        c.misses = 0;
+        return c;
+    }
+    // the sprite of the stack `s` (known as `id`) at the angle and the scale: from the cache, or rendered and kept
+    Sprite^ get(self, i64 id, Stack^ s, i64 angle, i64 scale, i64 dark) {
+        i64 key = (((id * 1024 + (angle % 360)) * 64 + scale) * 256) + dark;
+        for i = 0 < self.keys.len; i++ {
+            if self.keys[i] == key { self.hits += 1; return @self.items[i]; }
+        }
+        self.misses += 1;
+        if self.keys.len >= self.cap {
+            for q = 0 < self.items.len; q++ { self.items[q].free(); }
+            self.items = arr(4);
+            self.keys = arr(4);
+        }
+        self.items.push(Render::stack(s, angle, scale, dark));
+        self.keys.push(key);
+        return @self.items[self.items.len - 1];
+    }
+}
+
 struct Obj {
     // the colour of a material of the .mtl text: Kd r g b (0 to 1) as 0xRRGGBBFF; names and colours go in the two lists
     static void mtl(String text, String[] names, i64[] cols) {
@@ -1263,12 +1503,43 @@ struct Obj {
         }
     }
 
+    // the kind of each material of the .mtl text (see Stack::kind): Ke (emissive colour) other than black = 1 glows, Pm (metallic) from 0.5 = 2 metal, d (opacity) under 0.99 = 3 glass; names and kinds go in the two lists
+    static void mtl_kinds(String text, String[] names, i64[] kinds) {
+        String[] ls = text.split("\n");
+        String cur = "";
+        i64 k = 0;
+        for i = 0 < ls.len; i++ {
+            String[] w = pix_words(ls[i] + "");
+            if w.len >= 2 && w[0] == "newmtl" {
+                if cur.len > 0 { names.push(cur + ""); kinds.push(k); }
+                cur = w[1] + ""; k = 0;
+            } else if w.len >= 4 && w[0] == "Ke" {
+                i64 sum = pix_fixed(w[1], 0, w[1].len) + pix_fixed(w[2], 0, w[2].len) + pix_fixed(w[3], 0, w[3].len);
+                if sum > 0 { k = 1; }
+            } else if w.len >= 2 && w[0] == "Pm" {
+                if pix_fixed(w[1], 0, w[1].len) >= 32768 && k == 0 { k = 2; }
+            } else if w.len >= 2 && w[0] == "d" {
+                if pix_fixed(w[1], 0, w[1].len) < 64880 && k == 0 { k = 3; }
+            }
+        }
+        if cur.len > 0 { names.push(cur + ""); kinds.push(k); }
+    }
+
     // the model: res dots along the longest side; fill: the columns are filled between the lowest and the highest dot of the surface (a solid object)
     static Result<Stack, Error> to_stack(String obj, String mtl_text, i64 res, bool fill, i64 layer) {
         if res < 2 || res > 256 { return Result<Stack, Error>::Err(Error::make(ErrorKind::Other, "the resolution is 2 to 256")); }
         String[] mn = arr(4);
         i64[] mc = arr(4);
         if mtl_text.len > 0 { Obj::mtl(mtl_text, mn, mc); }
+        String[] kn = arr(4);
+        i64[] kv = arr(4);
+        if mtl_text.len > 0 { Obj::mtl_kinds(mtl_text, kn, kv); }
+        i64[] mk2 = arr(mn.len + 1);                                              // the kind of each material of the list mn / mc
+        for q = 0 < mn.len; q++ {
+            i64 kd = 0;
+            for z2 = 0 < kn.len; z2++ { if kn[z2] == mn[q] { kd = kv[z2]; } }
+            mk2.push(kd);
+        }
         i64[] vx = arr(64); i64[] vy = arr(64); i64[] vz = arr(64);
         i64[] ta = arr(64); i64[] tb = arr(64); i64[] tc = arr(64); i64[] tm = arr(64);
         i64 cur_mat = 0 - 1;
@@ -1333,7 +1604,7 @@ struct Obj {
                     i64 py = ay + (by - ay) * i / n + (cy - ay) * j / n;
                     i64 pz = az + (bz - az) * i / n + (cz - az) * j / n;
                     i64 gx = (px + 32768) / 65536; i64 gy = (py + 32768) / 65536; i64 gz = (pz + 32768) / 65536;
-                    if col != 0 { m.set(gx, gy, gz, col); }
+                    if col != 0 { m.set(gx, gy, gz, col); if tm[t] >= 0 && tm[t] < mk2.len && mk2[tm[t]] != 0 { m.box_kind(gx, gy, gz, gx + 1, gy + 1, gz + 1, mk2[tm[t]]); } }
                     else {                                                    // no colour in the .mtl: a grey-blue that gets lighter with the height
                         i64 sh = 110 + gz * 120 / gn;
                         m.set(gx, gy, gz, (sh << 24) | ((sh + 12) << 16) | ((sh + 30) << 8) | 255);
@@ -1352,5 +1623,110 @@ struct Obj {
             } }
         }
         return Result<Stack, Error>::Ok(m.to_stack(layer));
+    }
+}
+
+// ---- 0.9.0: glTF binary (.glb): the triangles of the meshes (positions and indices) and the base colour of the materials become an Obj text and a Mtl text, then Obj::to_stack makes the stack.
+// Not read (said, not guessed): the transforms of the nodes, textures, skins, animations, sparse accessors, and any file that is not a .glb (a .gltf with the data in another file).
+struct Gltf {
+    static i64 le(String b, i64 at, i64 n) { i64 v = 0; for i = 0 < n; i++ { v = v | ((b[at + i] & 255) << (8 * i)); } return v; }
+    // the bits of a float32 as a fixed point number x 65536 (whole numbers only: sign, exponent, 24 bits of the mantissa)
+    static i64 f32_fixed(i64 bits) {
+        i64 sign = (bits >> 31) & 1;
+        i64 e = (bits >> 23) & 255;
+        i64 m = bits & 8388607;
+        if e == 0 { return 0; }
+        i64 mm = m | 8388608;
+        i64 v = 0;
+        if e >= 134 { v = mm << (e - 134); } else if e >= 110 { v = mm >> (134 - e); }
+        if sign == 1 { return 0 - v; }
+        return v;
+    }
+    // a fixed point number as text with 4 decimals: "-12.3456"
+    static String fixed_text(i64 v) {
+        String o = "";
+        i64 a = v;
+        if a < 0 { o.push('-'); a = 0 - a; }
+        o = o + pix_str(a / 65536) + ".";
+        i64 fr = (a % 65536) * 10000 / 65536;
+        String f = pix_str(fr);
+        for z = 0 < 4 - f.len; z++ { o.push('0'); }
+        return o + f;
+    }
+    // one accessor: the numbers of its elements as fixed point (floats) or whole numbers (indices); `comps` numbers for each element
+    static i64[] read_accessor(JsonDoc^ d, i64 bin_at, String glb, i64 acc, i64 views, i64 accs, i64 comps, bool as_float) {
+        i64[] out = arr(64);
+        i64 a = d^.at(accs, acc);
+        i64 count = d^.integer(d^.get(a, "count"));
+        i64 ctype = d^.integer(d^.get(a, "componentType"));
+        i64 view = d^.at(views, d^.integer(d^.get(a, "bufferView")));
+        i64 off = bin_at + d^.integer(d^.get(view, "byteOffset"));
+        if d^.has(a, "byteOffset") { off += d^.integer(d^.get(a, "byteOffset")); }
+        i64 size = 4;
+        if ctype == 5123 { size = 2; } else if ctype == 5121 { size = 1; }
+        i64 stride = size * comps;
+        if d^.has(view, "byteStride") { stride = d^.integer(d^.get(view, "byteStride")); }
+        for k = 0 < count; k++ {
+            for c = 0 < comps; c++ {
+                i64 raw = Gltf::le(glb, off + k * stride + c * size, size);
+                if as_float { out.push(Gltf::f32_fixed(raw)); } else { out.push(raw); }
+            }
+        }
+        return out;
+    }
+    static Result<Stack, Error> to_stack(String glb, i64 res, bool fill, i64 layer) {
+        if glb.len < 20 || Gltf::le(glb, 0, 4) != 1179937895 { return Result<Stack, Error>::Err(Error::make(ErrorKind::Other, "not a .glb file (the first word must be glTF)")); }
+        i64 jlen = Gltf::le(glb, 12, 4);
+        if Gltf::le(glb, 16, 4) != 1313821514 || 20 + jlen > glb.len { return Result<Stack, Error>::Err(Error::make(ErrorKind::Other, "the first chunk of the .glb is not JSON")); }
+        String jtext = glb.slice(20, 20 + jlen) + "";
+        i64 bin_at = 20 + jlen + 8;
+        if 20 + jlen + 8 > glb.len || Gltf::le(glb, 20 + jlen + 4, 4) != 5130562 { return Result<Stack, Error>::Err(Error::make(ErrorKind::Other, "the .glb has no BIN chunk (the data is in another file)")); }
+        Result<JsonDoc, Error> jr = Json::parse(jtext);
+        if jr.is_err() { return Result<Stack, Error>::Err(Error::make(ErrorKind::Other, "the JSON of the .glb is bad")); }
+        JsonDoc d = jr.take();
+        i64 root = d.root();
+        i64 accs = d.get(root, "accessors");
+        i64 views = d.get(root, "bufferViews");
+        i64 meshes = d.get(root, "meshes");
+        i64 mats = d.get(root, "materials");
+        if accs < 0 || views < 0 || meshes < 0 { return Result<Stack, Error>::Err(Error::make(ErrorKind::Other, "the .glb has no meshes")); }
+        String obj = "";
+        String mtl = "";
+        if mats >= 0 {
+            for q = 0 < d.len(mats); q++ {
+                i64 pbr = d.get(d.at(mats, q), "pbrMetallicRoughness");
+                String r = "0.5"; String g = "0.5"; String b = "0.5";
+                bool has_bc = false;
+                if pbr >= 0 { String kbc = "baseColorFactor"; has_bc = d.has(pbr, kbc); }
+                if has_bc {
+                    i64 bc = d.get(pbr, "baseColorFactor");
+                    r = Gltf::fixed_text((i64)(d.number(d.at(bc, 0)) * 65536.0));
+                    g = Gltf::fixed_text((i64)(d.number(d.at(bc, 1)) * 65536.0));
+                    b = Gltf::fixed_text((i64)(d.number(d.at(bc, 2)) * 65536.0));
+                }
+                mtl = mtl + "newmtl m" + pix_str(q) + "\nKd " + r + " " + g + " " + b + "\n";
+            }
+        }
+        i64 vbase = 0;
+        for mi = 0 < d.len(meshes); mi++ {
+            i64 prims = d.get(d.at(meshes, mi), "primitives");
+            for pi = 0 < d.len(prims); pi++ {
+                i64 pr = d.at(prims, pi);
+                i64 attrs = d.get(pr, "attributes");
+                bool has_pos = false;
+                if attrs >= 0 { String kpos = "POSITION"; has_pos = d.has(attrs, kpos); }
+                if !has_pos { continue; }
+                i64[] pos = Gltf::read_accessor(@d, bin_at, glb, d.integer(d.get(attrs, "POSITION")), views, accs, 3, true);
+                for v = 0 < pos.len / 3; v++ { obj = obj + "v " + Gltf::fixed_text(pos[v * 3]) + " " + Gltf::fixed_text(pos[v * 3 + 1]) + " " + Gltf::fixed_text(pos[v * 3 + 2]) + "\n"; }
+                if d.has(pr, "material") { obj = obj + "usemtl m" + pix_str(d.integer(d.get(pr, "material"))) + "\n"; }
+                i64[] idx = arr(4);
+                if d.has(pr, "indices") { idx = Gltf::read_accessor(@d, bin_at, glb, d.integer(d.get(pr, "indices")), views, accs, 1, false); }
+                else { for v = 0 < pos.len / 3; v++ { idx.push(v); } }
+                for t = 0 < idx.len / 3; t++ { obj = obj + "f " + pix_str(vbase + idx[t * 3] + 1) + " " + pix_str(vbase + idx[t * 3 + 1] + 1) + " " + pix_str(vbase + idx[t * 3 + 2] + 1) + "\n"; }
+                vbase += pos.len / 3;
+            }
+        }
+        if obj.len == 0 { return Result<Stack, Error>::Err(Error::make(ErrorKind::Other, "the .glb has no triangles")); }
+        return Obj::to_stack(obj, mtl, res, fill, layer);
     }
 }

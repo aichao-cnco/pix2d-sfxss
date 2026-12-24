@@ -39,9 +39,23 @@ The full lists are in [`pix2d/CHANGELOG.md`](pix2d/CHANGELOG.md), [`pixscli/CHAN
 
 | Date | Where | What |
 |---|---|---|
+| 2026-12-24 | sfxss | **Reverb** (`Fxa::reverb`: a room of three echo lines) with an example (`sfxss/examples/reverb_demo.jex`): the dry note is silent after 1 s, with the room it keeps a tail (measured); 59 checks. |
+| 2026-12-24 | sfxscli | **`sfxscli fx`**: effects on a mono WAV file from the command line (gain, filters, tremolo, echo, soft clip, bit crush, down-sample, reverse, fade, normalize); `--speed` changes the speed and the pitch; works on stereo files too (`Wavio::write_ch`); `--reverb` adds a room; released as sfxscli 0.1.5. |
+| 2026-12-24 | sfxss | **Reverse, mix and resample** (`Fxa::reverse`, `mix_into`, `resample`: pitch up or down) with a pitch demo (439 / 878 / 220 Hz measured); the example arpeggio `retro_demo` was fixed (its notes overlapped). 51 checks. |
+| 2026-12-24 | sfxss | **Bit crush and down-sample** (`Fxa::bitcrush`, `Fxa::downsample`): the sound of an old computer; an example arpeggio (`sfxss/examples/retro_demo.jex`); 42 checks. |
+| 2026-12-24 | sfxss | **Tremolo and soft clip** (`Fxa::tremolo`, `Fxa::softclip`) and an example that makes 3 seconds of sound (`sfxss/examples/fx_demo.jex`, writes a WAV); 33 checks. |
 | 2026-12-24 | sfxss | **Effects** (`sfxfx`): gain, low pass, high pass, echo with feedback, fade, peak and normalize on a buffer of samples, whole numbers only; 23 checks with hand-worked numbers. |
-| 2026-12-24 | pix2d / pixscli | **Animation sheets**: `Anim::turntable` (the model turning once round in N frames) and `Anim::bob` (up and down) put the frames side by side; `Sheet::json` writes the manifest `pix2d-sheet/1` (cell, frames, fps); `pixscli sheet FILE -o OUT.png --frames N [--bob AMP] [--fps N]`. 155 checks. |
-| 2026-12-24 | pix2d | **Materials and normals**: dots can be matte, emissive (they glow), metal (a bright spot where a face looks at the light) or glass; `Render::lit_smooth` shades with the normal of a dot (the sum of its open faces) so that rounded objects look round; the car has glowing lights, glass and metallic paint. 155 checks. |
+| 2026-12-24 | pix2d / pixscli | **glTF models (`.glb`)**: `Gltf::to_stack` reads the meshes and the base colours of a `.glb` (no node transforms, textures or animations yet) and `pixscli` takes `.glb` in `info`, `render`, `convert`, `view`; checked against the same cube as an `.obj` (same size, same dots, same colours). 220 checks; pixscli 0.3.5. |
+| 2026-12-24 | pixscli | **`pixscli draw`**: draw a picture dot by dot from the command line (`--fill`, `--rect`, `--line`, `--circle`, `--bg`, `--scale`) and see how many dots differ from the background; released as pixscli 0.3.4. |
+| 2026-12-24 | pix2d | **Drawing tools** for a pixel picture: `Frame::fill_rect`, `rect`, `line`, `circle`, `blit` (colours are 0xRRGGBBAA); an example scene drawn only with them (`pix2d/examples/draw.jex`). 220 checks. |
+| 2026-12-24 | pix2d | **Recolouring**: `Frame::swap_color` and `Frame::tint` make variants of one sprite (see `pix2d/examples/recolor.jex`); 220 checks. |
+| 2026-12-24 | pixscli | **`pixscli transform`**: mirror, cut and enlarge a PNG or JPEG picture from the command line (`--flip-h --flip-v --crop X,Y,W,H --scale K`); `--tint` and `--swap` recolour it; released as pixscli 0.3.3. |
+| 2026-12-24 | pix2d | **Sprite tools**: `Frame::flip_h`, `flip_v`, `crop`, `scale` (nearest neighbour); the benchmark page `pix2d/docs/BENCHMARKS.md` (measured). 220 checks. |
+| 2026-12-24 | pix2d | **Render cache** (`RenderCache`): a sprite rendered once for an (id, angle, scale) is reused: 10,000 trees in 0.21 s instead of 2.09 s (measured on a phone, same picture). 220 checks. |
+| 2026-12-24 | pix2d | **Normals turn with the model** (`Iso::turn`), and an example that shows a normal map: a flat disc and a dome-mapped disc lit from four sides (`pix2d/examples/normals.jex`). 220 checks. |
+| 2026-12-24 | pix2d | **Normal maps and `.mtl` materials**: `Model::set_normal` gives a dot its own normal for `lit_smooth`; `Obj::mtl_kinds` reads `Ke` (glows), `Pm` (metal), `d` (glass) from an `.mtl`; `Scene` places sprites with a camera. 220 checks. |
+| 2026-12-24 | pix2d / pixscli | **Animation sheets**: `Anim::turntable` (the model turning once round in N frames) and `Anim::bob` (up and down) put the frames side by side; `Sheet::json` writes the manifest `pix2d-sheet/1` (cell, frames, fps); `pixscli sheet FILE -o OUT.png --frames N [--bob AMP] [--fps N]`. 220 checks. |
+| 2026-12-24 | pix2d | **Materials and normals**: dots can be matte, emissive (they glow), metal (a bright spot where a face looks at the light) or glass; `Render::lit_smooth` shades with the normal of a dot (the sum of its open faces) so that rounded objects look round; the car has glowing lights, glass and metallic paint. 220 checks. |
 | 2026-12-24 | pix2d | **Rendering checks at every angle** (P0): a turned square keeps 90 to 110 percent of its area at 72 angles; the quarter turns are exact; 37 and 397 degrees are one picture; four quarter turns give the model back. |
 | 2026-12-24 | pix2d / pixscli | **`.obj` reader** (`Obj::to_stack`, with `.mtl` colours) and **`pixscli convert`**: a model becomes a slice strip PNG, a manifest `pix2d-stack/1` and a turntable sheet; `pixscli inspect` reads the manifest back. |
 | 2026-12-24 | pixscli | **`pixscli pixelate`**: a photograph becomes pixel art (`--bits 1..8`, `--mode 2d / 2.5d / hd`); **`pixscli view`**: the model in the popup window of the cmf app, turned with a finger. |
@@ -87,7 +101,7 @@ Verified: Linux on ARM64 (the phone that made these pictures); the same pixscli 
 ## Quick start
 
 ```bash
-sh pix2d/test.sh                       # the engine: 155 checks worked out by hand
+sh pix2d/test.sh                       # the engine: 220 checks worked out by hand
 pixscli render pix2d/examples/house.vox -o house.png --sheet 4 --scale 5 --light 135 --smooth 3 --outline --look hd2d
 sfxscli render sfxscli/examples/sine_scale.trk -o scale.wav
 ```
@@ -250,7 +264,7 @@ Measured with `pix2d/examples/bench.jex` and a bench of `Sfx::mix` (the best of 
 
 | | What | How |
 |---|---|---|
-| pix2d | 155 checks | numbers worked out by hand (a box of 4 dots, a cube of unit 1 is 14 dots, blur 255/3 = 85 ...): `sh pix2d/test.sh` |
+| pix2d | 220 checks | numbers worked out by hand (a box of 4 dots, a cube of unit 1 is 14 dots, blur 255/3 = 85 ...): `sh pix2d/test.sh` |
 | pixscli | commands, exit codes, the PNG written is a valid PNG (read back by Python) | `sh pixscli/test.sh` |
 | sfxss | 374 checks: the numbers of the waves and envelopes by hand, an independent model in Python, Python's `wave` as the judge of the WAV files | `sh sfxss/tests/run.sh` |
 | sfxscli | commands and the md5 of a rendered song | `sh sfxscli/test.sh` |

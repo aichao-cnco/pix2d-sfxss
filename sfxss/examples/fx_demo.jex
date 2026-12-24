@@ -1,0 +1,19 @@
+// examples/fx_demo.jex: three seconds of sound made with the core and the effects: a sine tone with tremolo, an echo, a soft clip; writes fx_demo.wav (8 kHz, 16 bit, mono)
+#import <stdlib>
+#import "sfxcore"
+#import "sfxfx"
+#import "wavio"
+
+i16 buf[24000];
+
+fnv main() {
+    Sfx::init(8000);
+    Sfx::tone(0, 6, 440, 90);                       // a sine wave of 440 Hz
+    Sfx::mix((i16^)@buf, 24000);                    // 3 seconds
+    Fxa::softclip((i16^)@buf, 24000, 12000);        // a little distortion
+    Fxa::tremolo((i16^)@buf, 24000, 2000, 60);      // the volume swings 4 times a second
+    Fxa::echo((i16^)@buf, 24000, 2400, 45, 60);     // an echo after 0.3 s
+    Fxa::fade((i16^)@buf, 24000, 100, 0);           // fades out
+    Wavio::write("fx_demo.wav", (i16^)@buf, 24000, 8000);
+    jout << "fx_demo.wav: 24000 samples, peak " << Fxa::peak((i16^)@buf, 24000) << "\n";
+}
